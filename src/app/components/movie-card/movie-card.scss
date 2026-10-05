@@ -35,19 +35,38 @@
   display: block;
 }
 
-.poster__fallback {
+/* Capa procedural (modo demo, sem poster_path do TMDB).
+   Matiz derivada do id + genero: estavel entre recargas, unica por filme. */
+.poster__generated {
   width: 100%;
   height: 100%;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(135deg, var(--cm-surface-2), var(--cm-border));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cm-s2);
+  background:
+    radial-gradient(120% 80% at 30% 15%, hsl(var(--hue) 62% 26%) 0%, transparent 60%),
+    linear-gradient(155deg, hsl(var(--hue) 48% 20%) 0%, hsl(var(--hue2) 42% 11%) 100%);
+  border-bottom: 2px solid hsl(var(--hue) 70% 52% / 0.55);
 }
 
 .poster__initials {
-  font-size: 40px;
+  font-size: 38px;
   font-weight: 800;
-  color: var(--cm-text-faint);
+  color: hsl(var(--hue) 85% 88%);
   letter-spacing: 0.02em;
+  line-height: 1;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+}
+
+.poster__year {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: hsl(var(--hue) 40% 72% / 0.85);
+  font-variant-numeric: tabular-nums;
 }
 
 .rating {

@@ -23,8 +23,17 @@ import { Movie } from '../../models';
         @if (posterUrl()) {
           <img [src]="posterUrl()" [alt]="movie().title" loading="lazy" />
         } @else {
-          <div class="poster__fallback" aria-hidden="true">
+          <!-- Capa procedural: no modo demo nao ha poster_path do TMDB.
+               Deriva uma arte unica por filme a partir do id e do genero,
+               mantendo a paleta do design system. -->
+          <div
+            class="poster__generated"
+            [style.--hue]="hue()"
+            [style.--hue2]="hue2()"
+            aria-hidden="true"
+          >
             <span class="poster__initials">{{ initials() }}</span>
+            <span class="poster__year">{{ movie().year }}</span>
           </div>
         }
         @if (movie().rating) {
@@ -80,4 +89,19 @@ export class MovieCardComponent {
   });
 
   readonly genreChips = computed(() => this.movie().genres.slice(0, 3));
+
+  /**
+   * Matiz base estavel por filme: mesma combinacao de id+genero sempre gera
+   * a mesma cor, entao a "capa" nao muda entre recarregamentos.
+   */
+  readonly hue = computed(() => {
+    const m = this.movie();
+    let h = 0;
+    const seed = `${m.id}:${m.genres[0] ?? ''}`;
+    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
+    return h;
+  });
+
+  /** Segunda matiz, deslocada para dar profundidade ao gradiente. */
+  readonly hue2 = computed(() => (this.hue() + 40) % 360);
 }
