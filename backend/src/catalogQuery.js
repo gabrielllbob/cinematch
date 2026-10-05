@@ -60,23 +60,49 @@ function shape(m) {
   };
 }
 
-/** Procura uma pessoa no TMDB (ator, diretor, roteirista). */
+/**
+ * Procura uma pessoa no TMDB.
+ *
+ * O TMDB devolve varias entradas para o mesmo nome (homônimos, duplicatas
+ * parciais): "Eisenstein" retorna um profile vazio e o certo, "Vertov"
+ * idem. Pegar results[0] Escolhe o errado e a consulta volta sem filmes.
+ * Entao testamos os candidatos e ficamos com quem realmente dirigiu/atuou.
+ */
 async function findPerson(name) {
   try {
     const data = await tmdbFetch('/search/person', { query: name, page: 1 });
-    const hit = (data.results || [])[0];
-    if (!hit) return null;
-    // known_for_department vem como STRING ("Directing"/"Acting"), nao array.
-    // Só importa o papel principal: um diretor que também atua é tratado
-    // como diretor, que é o que o usuário quer ao citar o nome.
-    const dept = String(hit.known_for_department || '').toLowerCase();
-    return {
-      id: hit.id,
-      name: hit.name,
-      kind: dept === 'directing' ? 'director' : 'actor',
-    };
+    const candidates = (data.results || []).slice(0, 5);
+    if (!candidates.length) return null;
+
+    for (const hit of candidates) {
+      // known_for_department vem como STRING ("Directing"/"Acting").
+      const dept = String(hit.known_for_department || '').toLowerCase();
+      const kind = dept === 'directing' ? 'director' : 'actor';
+      // Perfil homonimo costuma ter 0 creditos — é o sinal de entrada errada.
+      const credits = await personCreditCount(hit.id, kind);
+      if (credits > 0) {
+        return { id: hit.id, name: hit.name, kind, credits };
+      }
+    }
+    // Nenhum tem creditos: devolve o primeiro mesmo assim, para o chamador
+    // tentar o fallback por texto.
+    const dept = String(candidates[0].known_for_department || '').toLowerCase();
+    return { id: candidates[0].id, name: candidates[0].name, kind: dept === 'directing' ? 'director' : 'actor', credits: 0 };
   } catch {
     return null;
+  }
+}
+
+/** Quantos filmes a pessoa dirigiu/atuou (1 chamada barata por candidato). */
+async function personCreditCount(personId, kind) {
+  try {
+    const data = await tmdbFetch(`/person/${personId}/movie_credits`);
+    if (kind === 'director') {
+      return (data.crew || []).filter((c) => c.job === 'Director').length;
+    }
+    return (data.cast || []).filter((c) => !/^Self$|^Archive Footage$/i.test(c.character || '')).length;
+  } catch {
+    return 0;
   }
 }
 
@@ -86,6 +112,9 @@ async function findPerson(name) {
  * poluem a lista. Para ator, usa o `cast`.
  */
 async function moviesByPerson(personId, kind, limit) {
+  // Perfil sem creditos: homonimo errado. Devolve vazio para o chamador
+  // tentar a busca por texto.
+  if (!personId) return [];
   try {
     const data = await tmdbFetch(`/person/${personId}/movie_credits`);
     let raw;
@@ -124,7 +153,8 @@ async function queryTmdb(q) {
     // Buscando a pessoa e pegando os filmes que ela dirigiu/atuou, acerta.
     if (q.person) {
       const people = await findPerson(q.person);
-      if (people) {
+      // credits === 0: todos os homônimos vieram vazios, não adianta seguir.
+      if (people && people.credits > 0) {
         const movies = await moviesByPerson(people.id, people.kind, limit);
         if (movies.length) return movies;
       }
