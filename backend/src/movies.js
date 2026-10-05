@@ -56,22 +56,86 @@ async function tmdbGet(path, params = {}) {
   return res.json();
 }
 
+/** Ordenacoes aceitas: chave da UI -> sintaxe do /discover do TMDB. */
+const SORT_OPTIONS = {
+  popular: { label: 'Popularidade', tmdb: 'popularity.desc' },
+  rating: { label: 'Nota', tmdb: 'vote_average.desc' },
+  newest: { label: 'Ano (mais novo primeiro)', tmdb: 'primary_release_date.desc' },
+  oldest: { label: 'Ano (mais antigo primeiro)', tmdb: 'primary_release_date.asc' },
+};
+
+const DEFAULT_SORT = 'popular';
+
+/** O TMDB recusa page > 500 (HTTP 400). Acima disso devolvemos lista vazia
+ *  em vez de propagar o erro — a UI nunca deve quebrar por um numero alto. */
+const TMDB_MAX_PAGE = 500;
+/** teto defensivo para o calculo de totalPages no modo demo */
+const MAX_TOTAL_PAGES = 1000;
+
+/** Resolve o sort pedido, caindo no padrao se vier valor desconhecido. */
+function resolveSort(sort) {
+  const key = SORT_OPTIONS[sort] ? sort : DEFAULT_SORT;
+  return { key, ...SORT_OPTIONS[key] };
+}
+
 /** Lista com filtros combinaveis. */
-async function list({ genre, yearFrom, yearTo, minRating, page = 1 } = {}) {
+async function list({ genre, yearFrom, yearTo, minRating, page = 1, sort } = {}) {
+  const perPage = 20;
+  const current = Math.max(1, Number(page) || 1);
+  const { key: sortKey, tmdb: sortBy } = resolveSort(sort);
+
   if (activeSource() === 'tmdb') {
+    // Acima do limite do TMDB: devolve vazio com metadados coerentes, para a
+    // UI desabilitar "Próxima" em vez de receber um erro 400.
+    if (current > TMDB_MAX_PAGE) {
+      return {
+        results: [],
+        total: 0,
+        page: current,
+        perPage,
+        totalPages: TMDB_MAX_PAGE,
+        sort: sortKey,
+        source: 'tmdb',
+      };
+    }
+
     const withGenres = genre
       ? { with_genres: await genreId(genre) }
       : {};
     const data = await tmdbGet('/discover/movie', {
-      sort_by: 'popularity.desc',
+      sort_by: sortBy,
       'vote_average.gte': minRating || undefined,
+      // O TMDB tem um quirk: /discover com SO with_genres devolve
+      // total_results=20001 (o limite do indice), mesmo filtrando por
+      // Terror. Com vote_count.gte o indice passa a contar direito.
+      // Como todo filme de catalogo tem nota, o filtro e seguro — e ainda
+      // evita filmes obscuros com 1 voto.
+      'vote_count.gte': 200,
       'primary_release_date.gte': yearFrom ? `${yearFrom}-01-01` : undefined,
       'primary_release_date.lte': yearTo ? `${yearTo}-12-31` : undefined,
-      page,
+      page: current,
       ...withGenres,
+      // Ordenar por ano sem limites puxa ficcao cientifica (2999) e os
+      // primeiros filmes mudos (1888). O cinema de feature comeca em 1900,
+      // e a data de hoje evita lancamentos "de 2028" que ainda nao existem.
+      ...(sortKey === 'newest' || sortKey === 'oldest'
+        ? {
+            'primary_release_date.gte': '1900-01-01',
+            'primary_release_date.lte': `${new Date().getFullYear()}-12-31`,
+          }
+        : {}),
     });
-    const results = (await enrich(data.results.map(normalizeTmdb)));
-    return { results, total: data.total_results, source: 'tmdb' };
+    const results = await enrich(data.results.map(normalizeTmdb));
+    const total = data.total_results ?? results.length;
+    return {
+      results,
+      total,
+      page: current,
+      perPage,
+      totalPages: Math.min(TMDB_MAX_PAGE, Math.max(1, Math.ceil(total / perPage))),
+      sort: sortKey,
+      source: 'tmdb',
+    };
   }
 
   // Demo: filtros aplicados localmente.
@@ -80,8 +144,26 @@ async function list({ genre, yearFrom, yearTo, minRating, page = 1 } = {}) {
   if (yearFrom) list = list.filter((m) => m.year >= Number(yearFrom));
   if (yearTo) list = list.filter((m) => m.year <= Number(yearTo));
   if (minRating) list = list.filter((m) => m.rating >= Number(minRating));
-  list.sort((a, b) => b.rating - a.rating);
-  return { results: list, total: list.length, source: 'demo' };
+
+  const bySort = {
+    popular: (a, b) => b.rating - a.rating,
+    rating: (a, b) => b.rating - a.rating,
+    newest: (a, b) => b.year - a.year,
+    oldest: (a, b) => a.year - b.year,
+  };
+  list.sort(bySort[sortKey] || bySort[DEFAULT_SORT]);
+
+  const total = list.length;
+  const start = (current - 1) * perPage;
+  return {
+    results: list.slice(start, start + perPage),
+    total,
+    page: current,
+    perPage,
+    totalPages: Math.min(MAX_TOTAL_PAGES, Math.max(1, Math.ceil(total / perPage))),
+    sort: sortKey,
+    source: 'demo',
+  };
 }
 
 /**
@@ -220,4 +302,4 @@ async function popularIds() {
   }
 }
 
-module.exports = { list, search, detail, listGenres, activeSource, catalog, popularIds };
+module.exports = { list, search, detail, listGenres, activeSource, catalog, popularIds, SORT_OPTIONS };

@@ -19,7 +19,16 @@ export interface Movie {
 export interface MovieListResponse {
   results: Movie[];
   total: number;
+  page: number;
+  perPage: number;
+  totalPages: number;
+  sort: string;
   source: string;
+}
+
+export interface SortOption {
+  key: string;
+  label: string;
 }
 
 export interface ChatRecommendation {
@@ -51,6 +60,8 @@ export interface MovieFilters {
   yearFrom: number | null;
   yearTo: number | null;
   minRating: number | null;
+  page: number;
+  sort: string;
 }
 
 export type LoadState = 'idle' | 'loading' | 'success' | 'error';

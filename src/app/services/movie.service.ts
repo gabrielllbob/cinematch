@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { Movie, MovieFilters, MovieListResponse } from '../models';
+import { Movie, MovieFilters, MovieListResponse, SortOption } from '../models';
 
 const API = 'http://localhost:3000/api';
 
@@ -19,7 +19,13 @@ export class MovieService {
     if (filters.yearFrom) params = params.set('yearFrom', filters.yearFrom);
     if (filters.yearTo) params = params.set('yearTo', filters.yearTo);
     if (filters.minRating) params = params.set('minRating', filters.minRating);
+    if (filters.page > 1) params = params.set('page', filters.page);
+    params = params.set('sort', filters.sort);
     return this.http.get<MovieListResponse>(`${API}/movies`, { params });
+  }
+
+  sorts(): Observable<{ sorts: SortOption[]; default: string }> {
+    return this.http.get<{ sorts: SortOption[]; default: string }>(`${API}/sorts`);
   }
 
   search(query: string): Observable<MovieListResponse> {

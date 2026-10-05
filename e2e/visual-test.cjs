@@ -44,6 +44,27 @@ async function shot(page, file, full = false) {
 
   await shot(page, '01-catalogo-desktop.png');
 
+  // ---------- 1b. Paginacao e ordenacao ----------
+  const sortVisible = await page.locator('.field__select').isVisible().catch(() => false);
+  sortVisible ? ok('seletor de ordenacao presente') : fail('seletor de ordenacao presente');
+  const pagerVisible = await page.locator('.pager').isVisible().catch(() => false);
+  pagerVisible ? ok('barra de paginacao presente') : fail('barra de paginacao presente');
+  const pgInfo = (await page.locator('.pager__info').textContent())?.replace(/\s+/g, ' ').trim();
+  /página 1 de/i.test(pgInfo || '')
+    ? ok('contador de paginas', pgInfo)
+    : fail('contador de paginas', String(pgInfo));
+
+  const firstBeforePage = await page.locator('app-movie-card .title').first().textContent();
+  await page.locator('.pager__btn').last().click();
+  await page.waitForTimeout(2500);
+  const firstAfterPage = await page.locator('app-movie-card .title').first().textContent();
+  firstBeforePage !== firstAfterPage
+    ? ok('paginacao avanca', `${firstBeforePage.trim().slice(0, 20)} -> ${firstAfterPage.trim().slice(0, 20)}`)
+    : fail('paginacao avanca', 'mesmo filme');
+  await page.locator('.pager__btn').first().click();
+  await page.waitForTimeout(2200);
+  await shot(page, '01b-paginacao.png');
+
   // ---------- 2. Filtro por genero ----------
   // Pilhoes de genero vem do TMDB com espaco nas bordas (" Terror ").
   // Usar o filtro exato para nao pegar "Thriller" quando queremos "Terror".

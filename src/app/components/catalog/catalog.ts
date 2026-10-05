@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subject, debounceTime, distinctUntilChanged, switchMap, of, catchError } from 'rxjs';
-import { LoadState, Movie, MovieFilters } from '../../models';
+import { LoadState, Movie, MovieFilters, SortOption } from '../../models';
 import { MovieService } from '../../services/movie.service';
 import { ChatService } from '../../services/chat.service';
 import { MovieCardComponent } from '../movie-card/movie-card';
@@ -33,6 +33,21 @@ export class CatalogComponent {
   readonly yearFrom = signal<number | null>(null);
   readonly yearTo = signal<number | null>(null);
   readonly minRating = signal<number | null>(null);
+
+  // Paginacao e ordenacao
+  readonly page = signal(1);
+  readonly sort = signal('popular');
+  readonly totalPages = signal(1);
+  readonly total = signal(0);
+  readonly sorts = signal<SortOption[]>([
+    { key: 'popular', label: 'Popularidade' },
+    { key: 'rating', label: 'Nota' },
+    { key: 'newest', label: 'Ano (mais novo primeiro)' },
+    { key: 'oldest', label: 'Ano (mais antigo primeiro)' },
+  ]);
+
+  readonly canPrev = computed(() => this.page() > 1);
+  readonly canNext = computed(() => this.page() < this.totalPages());
 
   readonly results = signal<Movie[]>([]);
   readonly state = signal<LoadState>('idle');
@@ -81,7 +96,20 @@ export class CatalogComponent {
       });
 
     this.loadGenres();
+    this.loadSorts();
     this.reload();
+  }
+
+  loadSorts(): void {
+    this.movies.sorts().subscribe({
+      next: (res) => {
+        if (res.sorts?.length) this.sorts.set(res.sorts);
+        if (res.default) this.sort.set(res.default);
+      },
+      error: () => {
+        /* mantem a lista padrao do signal */
+      },
+    });
   }
 
   loadGenres(): void {
@@ -116,12 +144,24 @@ export class CatalogComponent {
       yearFrom: this.yearFrom(),
       yearTo: this.yearTo(),
       minRating: this.minRating(),
+      page: this.page(),
+      sort: this.sort(),
     };
 
     this.state.set('loading');
     this.movies.list(filters).subscribe({
       next: (res) => {
         this.results.set(res.results);
+        // Busca em texto nao tem paginacao: a resposta traz so results/total/source.
+        // Guarding evita totalPages/NaN na barra de paginacao.
+        this.totalPages.set(res.totalPages ?? 1);
+        this.total.set(res.total ?? res.results.length);
+        // Se o filtro reduziu o acervo, a pagina atual pode ter ficado fora
+        // do intervalo: volta para a ultima pagina valida.
+        if (res.page && res.page !== this.page()) {
+          this.page.set(res.page);
+          return;
+        }
         this.state.set('success');
       },
       error: () => {
@@ -132,11 +172,55 @@ export class CatalogComponent {
     });
   }
 
+  /** Vai para uma pagina especifica. */
+  goToPage(target: number): void {
+    const next = Math.min(Math.max(1, target), this.totalPages());
+    if (next === this.page()) return;
+    this.page.set(next);
+    this.reload();
+    this.scrollToTop();
+  }
+
+  nextPage(): void {
+    if (this.canNext()) this.goToPage(this.page() + 1);
+  }
+
+  prevPage(): void {
+    if (this.canPrev()) this.goToPage(this.page() - 1);
+  }
+
+  /** Trocar a ordenacao reinicia na pagina 1: os indices mudam totalmente. */
+  setSort(value: string): void {
+    if (value === this.sort()) return;
+    this.sort.set(value);
+    this.page.set(1);
+    this.reload();
+    this.scrollToTop();
+  }
+
+  /** Ao filtrar, sempre voltar para o inicio — nao faz sentido ver a pagina 7
+   * de um filtro novo que talvez nem tenha 7 paginas. */
+  private resetToFirstPage(): void {
+    if (this.page() === 1) {
+      this.reload();
+      return;
+    }
+    this.page.set(1);
+    this.reload();
+    this.scrollToTop();
+  }
+
+  private scrollToTop(): void {
+    queueMicrotask(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  }
+
   onQueryChange(value: string): void {
     this.query.set(value);
     this.lastQuery = value.trim();
     this.search$.next(value);
 
+    // Busca em texto nao usa paginacao: o resultado cabe numa tela só.
+    this.page.set(1);
     // Texto limpo volta para o catalogo filtrado.
     if (!value.trim()) {
       this.state.set('loading');
@@ -148,22 +232,22 @@ export class CatalogComponent {
 
   toggleGenre(g: string): void {
     this.genre.update((cur) => (cur === g ? null : g));
-    this.reload();
+    this.resetToFirstPage();
   }
 
   setYearFrom(value: string): void {
     this.yearFrom.set(value ? Number(value) : null);
-    this.reload();
+    this.resetToFirstPage();
   }
 
   setYearTo(value: string): void {
     this.yearTo.set(value ? Number(value) : null);
-    this.reload();
+    this.resetToFirstPage();
   }
 
   setMinRating(value: string): void {
     this.minRating.set(value ? Number(value) : null);
-    this.reload();
+    this.resetToFirstPage();
   }
 
   clearFilters(): void {
@@ -172,7 +256,9 @@ export class CatalogComponent {
     this.yearTo.set(null);
     this.minRating.set(null);
     this.query.set('');
+    this.page.set(1);
     this.reload();
+    this.scrollToTop();
   }
 
   openDetails(movie: Movie): void {

@@ -40,7 +40,7 @@ app.get('/api/genres', wrap(async (req, res) => {
 }));
 
 app.get('/api/movies', wrap(async (req, res) => {
-  const { genre, yearFrom, yearTo, minRating, page } = req.query;
+  const { genre, yearFrom, yearTo, minRating, page, sort } = req.query;
   res.json(
     await movies.list({
       genre: genre || undefined,
@@ -48,9 +48,18 @@ app.get('/api/movies', wrap(async (req, res) => {
       yearTo: yearTo ? Number(yearTo) : undefined,
       minRating: minRating ? Number(minRating) : undefined,
       page: page ? Number(page) : 1,
+      sort: sort || undefined,
     }),
   );
 }));
+
+// Opcoes de ordenacao, para a UI nao duplicar a lista.
+app.get('/api/sorts', (req, res) => {
+  res.json({
+    sorts: Object.entries(movies.SORT_OPTIONS).map(([key, o]) => ({ key, label: o.label })),
+    default: 'popular',
+  });
+});
 
 app.get('/api/movies/search', wrap(async (req, res) => {
   res.json(await movies.search(req.query.q));

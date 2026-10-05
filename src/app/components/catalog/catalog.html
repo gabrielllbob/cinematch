@@ -50,6 +50,20 @@
                   </ul>
 
       <div class="fields">
+        <label class="field field--sort">
+          <span class="field__label">Ordenar por</span>
+          <select
+            class="field__select"
+            [ngModel]="sort()"
+            (ngModelChange)="setSort($event)"
+            aria-label="Ordenar filmes por"
+          >
+            @for (s of sorts(); track s.key) {
+              <option [value]="s.key">{{ s.label }}</option>
+            }
+          </select>
+        </label>
+
         <label class="field">
           <span class="field__label">Ano de</span>
           <input
@@ -101,9 +115,12 @@
   <p class="count">
     @if (isLoading()) {
       Carregando…
-    } @else {
-      {{ results().length }}
-      {{ results().length === 1 ? 'filme' : 'filmes' }}
+    } @else if (total() > 0) {
+      <strong>{{ total().toLocaleString('pt-BR') }}</strong>
+      {{ total() === 1 ? 'filme' : 'filmes' }}
+      @if (totalPages() > 1) {
+        · página {{ page() }} de {{ totalPages().toLocaleString('pt-BR') }}
+      }
     }
   </p>
 
@@ -145,6 +162,35 @@
       }
     }
   </main>
+
+  <!-- Paginacao -->
+  @if (totalPages() > 1 && !query()) {
+    <nav class="pager" aria-label="Paginação dos filmes">
+      <button
+        class="pager__btn"
+        type="button"
+        (click)="prevPage()"
+        [disabled]="!canPrev() || isLoading()"
+        aria-label="Página anterior"
+      >
+        ← Anterior
+      </button>
+
+      <span class="pager__info">
+        Página <strong>{{ page() }}</strong> de {{ totalPages().toLocaleString('pt-BR') }}
+      </span>
+
+      <button
+        class="pager__btn"
+        type="button"
+        (click)="nextPage()"
+        [disabled]="!canNext() || isLoading()"
+        aria-label="Próxima página"
+      >
+        Próxima →
+      </button>
+    </nav>
+  }
 
   <!-- FAB do chat -->
   <button
