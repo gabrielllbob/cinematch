@@ -57,7 +57,14 @@ import { Movie } from '../../models';
         @if (!compact() && genreChips().length) {
           <ul class="genres">
             @for (g of genreChips(); track g) {
-              <li class="chip">{{ g }}</li>
+              <li class="chip" [title]="genreOverflow() ? 'Também: ' + genreOverflow().join(', ') : null">
+                {{ g }}
+              </li>
+            }
+            @if (genreOverflow().length) {
+              <li class="chip chip--more" [attr.title]="genreOverflow().join(', ')">
+                +{{ genreOverflow().length }}
+              </li>
             }
           </ul>
         }
@@ -89,6 +96,13 @@ export class MovieCardComponent {
   });
 
   readonly genreChips = computed(() => this.movie().genres.slice(0, 3));
+
+  /**
+   * Generos que nao cabem nos 3 chips. Sem isso, um filme de Terror com
+   * Terror em 4o lugar (ex.: Coraline, [Animacao, Familia, Fantasia, Terror])
+   * aparenta nao ser de Terror quando o filtro esta ativo.
+   */
+  readonly genreOverflow = computed(() => this.movie().genres.slice(3));
 
   /**
    * Matiz base estavel por filme: mesma combinacao de id+genero sempre gera

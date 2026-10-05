@@ -68,14 +68,20 @@ const greeting =
   'Eai! Sou o Cinepipo, seu curador de filmes. Me conta: como foi seu dia, ' +
   'o que voce ta precisando agora? Pode ser uma vibe, um sentimento, ate o tempo que voce tem.';
 
-/** Mounts the system prompt with the catalog injected for grounding. */
+/** Monts the system prompt with the catalog injected for grounding. */
 function buildSystemPrompt(catalog) {
+  // Filmes do TMDB nao trazem `tags`/`energy` (sao do catalogo demo). O prompt
+  // so precisa de metadados que o TMDB realmente devolve.
   const list = catalog
-    .map(
-      (m) =>
-        `- id=${m.id} | ${m.title} (${m.year}) | ${m.genres.join(', ')} | nota ${m.rating} | ` +
-        `${m.runtime}min | ${m.director} | tags: ${m.tags.join(', ')}`,
-    )
+    .map((m) => {
+      const genres = Array.isArray(m.genres) ? m.genres : [];
+      const year = m.year ?? '?';
+      const rating = m.rating ?? '?';
+      const runtime = m.runtime ?? '?';
+      const director = m.director || 'desconhecido';
+      return `- id=${m.id} | ${m.title} (${year}) | ${genres.join(', ') || 'sem gênero'} | ` +
+        `nota ${rating} | ${runtime}min | ${director}`;
+    })
     .join('\n');
 
   return `${systemPrompt}

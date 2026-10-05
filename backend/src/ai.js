@@ -45,19 +45,49 @@ function aiAvailable() {
   }
 }
 
-/** Extrai o JSON de uma resposta possivelmente envolvida em cercas de codigo. */
+/**
+ * Extrai o JSON de uma resposta possivelmente envolvida em cercas de codigo,
+ * ou precedido de raciocinio em prosa (comum em modelos com reasoning).
+ */
 function parseJson(text) {
   if (!text) return null;
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const raw = fenced ? fenced[1] : text;
-  const start = raw.indexOf('{');
-  const end = raw.lastIndexOf('}');
-  if (start === -1 || end === -1) return null;
-  try {
-    return JSON.parse(raw.slice(start, end + 1));
-  } catch {
-    return null;
+  const candidates = [];
+
+  if (fenced) candidates.push(fenced[1]);
+
+  // Varre cada objeto {...} balanceado: pega o JSON mesmo com lixo antes/depois.
+  const src = fenced ? fenced[1] : text;
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '{') {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (c === '}') {
+      depth--;
+      if (depth === 0 && start !== -1) {
+        candidates.push(src.slice(start, i + 1));
+        start = -1;
+      }
+      if (depth < 0) depth = 0;
+    }
   }
+  if (!candidates.length && src.includes('{')) candidates.push(src);
+
+  // Do mais especifico ao mais amplo; o primeiro que parsear vence.
+  for (const c of candidates) {
+    try {
+      const parsed = JSON.parse(c.trim());
+      if (parsed && typeof parsed === 'object' && typeof parsed.message === 'string') {
+        return parsed;
+      }
+    } catch {
+      /* tenta o proximo */
+    }
+  }
+  return null;
 }
 
 /**
@@ -119,7 +149,8 @@ async function callOpenAI(messages) {
       ],
       response_format: { type: 'json_object' },
       temperature: 0.85,
-      max_tokens: 900,
+      // Mesmo motivo do OpenRouter: reserve espaco para o raciocinio do modelo.
+      max_tokens: 2000,
     }),
   });
   if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -178,7 +209,10 @@ async function callOpenRouter(messages) {
       ],
       response_format: { type: 'json_object' },
       temperature: 0.85,
-      max_tokens: 900,
+      // >= 1200: modelos com reasoning (GLM, Claude, DeepSeek) gastam tokens
+      // com raciocinio antes de emitir o JSON. Com teto menor a resposta chega
+      // truncada em finish_reason=length e content=null.
+      max_tokens: 2000,
     }),
   });
   if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -205,8 +239,11 @@ async function groundingMovies() {
   }
 
   const ids = await movies.popularIds();
+  // 60 filmes ja cobrem o genero com folga. Cada um custa 3 chamadas ao TMDB
+  // (detalhe + credits + videos), entao 120 significaria 360 requests e uma
+  // latencia de primeira resposta alta demais para um chat.
   const fetched = await Promise.all(
-    ids.slice(0, 120).map((id) =>
+    ids.slice(0, 60).map((id) =>
       movies
         .detail(id)
         .then((m) => m)

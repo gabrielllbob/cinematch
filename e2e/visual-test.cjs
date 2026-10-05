@@ -49,17 +49,23 @@ async function shot(page, file, full = false) {
   // Usar o filtro exato para nao pegar "Thriller" quando queremos "Terror".
   await page.locator('.pill', { hasText: /^ Terror $/ }).first().click();
   await page.waitForTimeout(2500);
+  // O card mostra 3 chips + um indicador "+N" (o title traz a lista completa).
+  // "Coraline" tem Terror em 4o lugar, entao o 4o genero nao aparece como
+  // texto: verificamos o title do card, que traz TODOS os generos.
   const terrorCount = await page.locator('app-movie-card').count();
-  // O card mostra ate 3 chips; o filtro garante que Terror esta entre eles.
-  const badges = await page.locator('app-movie-card .chip').allTextContents();
-  const terrorCards = await page.evaluate(() =>
-    Array.from(document.querySelectorAll('app-movie-card')).filter((c) =>
-      Array.from(c.querySelectorAll('.chip')).some((x) => x.textContent.trim() === 'Terror'),
-    ).length,
-  );
-  terrorCount > 0 && terrorCards === terrorCount
-    ? ok('filtro de genero', `${terrorCount} filmes, todos com Terror`)
-    : fail('filtro de genero', `${terrorCards}/${terrorCount} com Terror | chips: ${badges.slice(0, 6).join(',')}`);
+  const withoutTerror = await page.evaluate(() => {
+    const strip = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return Array.from(document.querySelectorAll('app-movie-card')).filter((card) => {
+      // O title do chip traz os generos extras; junta tudo que o card tem.
+      const texts = Array.from(card.querySelectorAll('.chip')).map((c) => c.textContent);
+      const extras = card.querySelectorAll('.chip[title]')[0]?.getAttribute('title') || '';
+      const all = texts.join(' ') + ' ' + extras;
+      return !strip(all).includes('terror');
+    }).length;
+  });
+  terrorCount > 0 && withoutTerror === 0
+    ? ok('filtro de genero', `${terrorCount}/${terrorCount} com Terror (inclui generos extras)`)
+    : fail('filtro de genero', `${withoutTerror} cards sem Terror no catalogo filtrado`);
 
   // ---------- 3. Limpar filtros ----------
   // Com TMDB todas as paginas tem 20 itens, entao comparar contagem nao
