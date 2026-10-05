@@ -254,6 +254,16 @@
   }
 }
 
+/* Aviso de fim do acervo. Sem ele, um resultado curto (ex.: 2 filmes com
+   nota minima 9) parece travamento: o sentinela sai e nada mais acontece. */
+.feed-end {
+  text-align: center;
+  font-size: 13px;
+  color: var(--cm-text-faint);
+  padding: var(--cm-s5) 0 var(--cm-s4);
+  margin: 0;
+}
+
 
 
 .field__range {

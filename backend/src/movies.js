@@ -118,10 +118,15 @@ async function list({ genre, yearFrom, yearTo, minRating, page = 1, sort } = {})
       // Ordenar por ano sem limites puxa ficcao cientifica (2999) e os
       // primeiros filmes mudos (1888). O cinema de feature comeca em 1900,
       // e a data de hoje evita lancamentos "de 2028" que ainda nao existem.
+      // Só aplica a janela quando o usuario NAO pediu um intervalo de anos:
+      // o spread vem depois das linhas acima, entao sobrescrever aqui
+      // apagaria o filtro dele (bug: pedir 1880-1882 devolvia o catalogo todo).
       ...(sortKey === 'newest' || sortKey === 'oldest'
         ? {
-            'primary_release_date.gte': '1900-01-01',
-            'primary_release_date.lte': `${new Date().getFullYear()}-12-31`,
+            'primary_release_date.gte':
+              yearFrom ? `${yearFrom}-01-01` : '1900-01-01',
+            'primary_release_date.lte':
+              yearTo ? `${yearTo}-12-31` : `${new Date().getFullYear()}-12-31`,
           }
         : {}),
     });

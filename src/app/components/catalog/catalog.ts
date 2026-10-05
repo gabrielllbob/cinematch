@@ -85,6 +85,12 @@ export class CatalogComponent implements OnDestroy {
   readonly isLoading = computed(() => this.state() === 'loading');
   /** Busca textual ativa: sem feed infinito, o resultado cabe numa tela. */
   readonly isSearching = computed(() => this.query().trim().length > 0);
+  /** O acervo acabou — todos os resultados já estão na tela. */
+  readonly feedEnded = computed(
+    () => this.state() === 'success' && this.exhaustedFlag() && this.results().length > 0,
+  );
+  /** Espelho de `exhausted` para o template (que não enxerga campo privado). */
+  private readonly exhaustedFlag = signal(false);
 
   constructor() {
     // Busca com debounce: cada tecla nao vira uma requisicao.
@@ -164,6 +170,7 @@ export class CatalogComponent implements OnDestroy {
   resetFeed(): void {
     this.nextPage = 1;
     this.exhausted = false;
+    this.exhaustedFlag.set(false);
     this.busy = false;
     this.loadingMore.set(false);
     this.state.set('loading');
@@ -210,11 +217,14 @@ export class CatalogComponent implements OnDestroy {
         // O TMDB corta em 500 paginas; alem disso nao ha o que buscar.
         const maxPages = res.totalPages ?? 1;
         this.exhausted = res.results.length === 0 || page >= maxPages;
+        this.exhaustedFlag.set(this.exhausted);
         this.busy = false;
         this.loadingMore.set(false);
-        // Anexar re-renderiza o grid; o sentinela pode ser recriado, entao o
-        // observer precisa apontar para o elemento novo (ou para na pagina 2).
-        if (!replace) void this.watchForSentinel();
+        // Reanexa o observer em AMBOS os casos. Tanto anexar quanto
+        // substituir recriam o elemento do sentinela (@if hasResults), e o
+        // observer preso ao elemento velho nunca dispara de novo — o feed
+        // travava na pagina 1 depois de aplicar qualquer filtro.
+        void this.watchForSentinel();
       },
       error: () => {
         if (id !== this.requestId) return;
@@ -226,6 +236,7 @@ export class CatalogComponent implements OnDestroy {
           this.errorMessage.set('Nao consegui carregar o catalogo. O backend ta rodando em :3000?');
         } else {
           this.exhausted = true; // erro pontual nao deve travar o scroll
+          this.exhaustedFlag.set(true);
         }
       },
     });
@@ -243,6 +254,7 @@ export class CatalogComponent implements OnDestroy {
   private fetchSearch(term: string): void {
     const id = ++this.requestId;
     this.exhausted = true; // busca textual nao pagina
+    this.exhaustedFlag.set(true);
     this.state.set('loading');
     this.movies.search(term).subscribe({
       next: (res) => {
