@@ -425,16 +425,25 @@ def _docx_table(doc, rows):
 
 def build_pdf():
     styles = getSampleStyleSheet()
-    h1 = ParagraphStyle('h1', parent=styles['Heading1'], fontSize=17, textColor=colors.HexColor('#0E7C86'),
+    # leading explicito: o reportlab herda o do estilo base e usa isso para
+    # posicionar a proxima linha. Sem declarar, um titulo pode encostar no
+    # paragrafo que vem depois.
+    h1 = ParagraphStyle('h1', parent=styles['Heading1'], fontSize=17, leading=22,
+                        fontName='Helvetica-Bold',
+                        textColor=colors.HexColor('#0E7C86'),
                         spaceBefore=16, spaceAfter=9)
-    h2 = ParagraphStyle('h2', parent=styles['Heading2'], fontSize=12, textColor=colors.HexColor('#333333'),
+    h2 = ParagraphStyle('h2', parent=styles['Heading2'], fontSize=12, leading=16,
+                        fontName='Helvetica-Bold',
+                        textColor=colors.HexColor('#333333'),
                         spaceBefore=11, spaceAfter=5)
     body = ParagraphStyle('body', parent=styles['BodyText'], fontSize=9.8, leading=14.5,
                           textColor=colors.HexColor('#1A1A1A'), spaceAfter=7)
-    small = ParagraphStyle('small', parent=body, fontSize=8.4, textColor=colors.HexColor('#555555'))
+    small = ParagraphStyle('small', parent=body, fontSize=8.4, leading=11,
+                           textColor=colors.HexColor('#555555'))
     code = ParagraphStyle('code', parent=body, fontName='Courier', fontSize=8.2,
                           backColor=colors.HexColor('#F2F4F7'), leftIndent=8, spaceAfter=9)
-    cap = ParagraphStyle('cap', parent=small, alignment=1, spaceBefore=3, spaceAfter=13)
+    cap = ParagraphStyle('cap', parent=small, alignment=1, leading=11,
+                          spaceBefore=3, spaceAfter=13)
 
     def footer(canvas, doc):
         canvas.saveState()
@@ -452,18 +461,27 @@ def build_pdf():
     story = []
 
     # Capa
-    for _ in range(7):
-        story.append(Spacer(1, 1))
-    story.append(Paragraph(
-        '<font size="40" color="#C17D0B"><b>CineMatch</b></font>',
-        ParagraphStyle('t', parent=body, alignment=1, spaceAfter=8)))
-    story.append(Paragraph(
-        'Catálogo de filmes com chatbot curador',
-        ParagraphStyle('s', parent=body, alignment=1, fontSize=13,
-                       textColor=colors.HexColor('#555555'), spaceAfter=26)))
-    story.append(Paragraph(
-        '<b>Documentação Técnica</b>',
-        ParagraphStyle('st', parent=body, alignment=1, fontSize=12, spaceAfter=24)))
+    #
+    # leading e obrigatorio: o reportlab posiciona a linha pela altura do
+    # estilo, nao pelo <font size>. Com fontSize=40 e o leading herdado do
+    # corpo (11.8), o subtitolo seguinte era desenhado DENTRO da caixa do
+    # titulo — era o "titulo sobrepondo" apontado na revisao do documento.
+    cover_title = ParagraphStyle(
+        'ctitle', parent=body, fontName='Helvetica-Bold', fontSize=40,
+        leading=46, alignment=1, spaceAfter=10,
+        textColor=colors.HexColor('#C17D0B'))
+    cover_sub = ParagraphStyle(
+        'csub', parent=body, fontSize=13, leading=18, alignment=1,
+        spaceAfter=30, textColor=colors.HexColor('#555555'))
+    cover_doc = ParagraphStyle(
+        'cdoc', parent=body, fontName='Helvetica-Bold', fontSize=12,
+        leading=16, alignment=1, spaceAfter=28,
+        textColor=colors.HexColor('#1A1A1A'))
+
+    story.append(Spacer(1, 5.2 * cm))
+    story.append(Paragraph('CineMatch', cover_title))
+    story.append(Paragraph('Catálogo de filmes com chatbot curador', cover_sub))
+    story.append(Paragraph('Documentação Técnica', cover_doc))
 
     cover = [
         ['Versão', VERSION],

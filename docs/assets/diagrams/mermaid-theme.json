@@ -1,0 +1,54 @@
+{
+  "theme": "base",
+  "themeVariables": {
+    "background": "#ffffff",
+    "primaryColor": "#eef2f7",
+    "primaryTextColor": "#1a1a1a",
+    "primaryBorderColor": "#5b6b7f",
+    "lineColor": "#3d4a5c",
+    "secondaryColor": "#e3e9f0",
+    "tertiaryColor": "#f7f9fb",
+    "textColor": "#1a1a1a",
+    "mainBkg": "#eef2f7",
+    "nodeBorder": "#5b6b7f",
+    "clusterBkg": "#f7f9fb",
+    "clusterBorder": "#9aa8b8",
+    "edgeLabelBackground": "#ffffff",
+    "noteBkgColor": "#fff8e1",
+    "noteTextColor": "#4a3b00",
+    "noteBorderColor": "#e0b400",
+    "actorBkg": "#eef2f7",
+    "actorBorder": "#5b6b7f",
+    "actorTextColor": "#1a1a1a",
+    "signalColor": "#3d4a5c",
+    "signalTextColor": "#1a1a1a",
+    "labelBoxBkgColor": "#eef2f7",
+    "labelBoxBorderColor": "#5b6b7f",
+    "labelTextColor": "#1a1a1a",
+    "loopTextColor": "#1a1a1a",
+    "activationBorderColor": "#3d4a5c",
+    "activationBkgColor": "#dde5ee",
+    "sequenceNumberColor": "#ffffff",
+    "titleColor": "#0b0e14"
+  },
+  "er": {
+    "useMaxWidth": true,
+    "entityPadding": 12,
+    "strokeWidth": 1.4
+  },
+  "sequence": {
+    "useMaxWidth": true,
+    "actorMargin": 45,
+    "width": 150,
+    "messageMargin": 40,
+    "noteMargin": 10
+  },
+  "flowchart": {
+    "useMaxWidth": true,
+    "htmlLabels": true,
+    "curve": "basis"
+  },
+  "class": {
+    "useMaxWidth": true
+  }
+}
