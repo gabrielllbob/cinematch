@@ -1,0 +1,79 @@
+erDiagram
+    FILME {
+        int id PK
+        string title
+        string original_title
+        int year
+        float rating
+        int runtime
+        string overview
+        string poster_path
+        string trailer
+        int energy
+    }
+
+    GENERO {
+        int id PK
+        string nome
+    }
+
+    FILME_GENERO {
+        int filme_id FK
+        int genero_id FK
+    }
+
+    DIRETOR {
+        int id PK
+        string nome
+    }
+
+    FILME_DIRETOR {
+        int filme_id FK
+        int diretor_id FK
+    }
+
+    ATOR {
+        int id PK
+        string nome
+    }
+
+    FILME_ATOR {
+        int filme_id FK
+        int ator_id FK
+        int ordem
+    }
+
+    TAG {
+        int id PK
+        string rotulo
+    }
+
+    FILME_TAG {
+        int filme_id FK
+        int tag_id FK
+    }
+
+    CONVERSA {
+        int id PK
+        datetime criada_em
+    }
+
+    MENSAGEM {
+        int id PK
+        int conversa_id FK
+        string papel
+        text conteudo
+        json recommendations
+        boolean degradado
+        datetime criada_em
+    }
+
+    FILME ||--o{ FILME_GENERO : "classificado em"
+    GENERO ||--o{ FILME_GENERO : "agrupa"
+    FILME ||--o| FILME_DIRETOR : "dirigido por"
+    DIRETOR ||--o{ FILME_DIRETOR : "dirige"
+    FILME ||--o{ FILME_ATOR : "protagonizado por"
+    ATOR ||--o{ FILME_ATOR : "atuа em"
+    FILME ||--o{ FILME_TAG : "caracterizado por"
+    TAG ||--o{ FILME_TAG : "descreve"
+    CONVERSA ||--o{ MENSAGEM : "contem"

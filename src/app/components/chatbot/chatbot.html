@@ -1,0 +1,97 @@
+<aside class="chat" [class.chat--open]="chat.open()" aria-label="Chat com o Cinepipo">
+  <!-- Cabecalho -->
+  <header class="head">
+    <div class="head__id">
+      <span class="avatar" aria-hidden="true">🎬</span>
+      <div>
+        <h2 class="head__name">Cinepipo</h2>
+        <p class="head__role">seu curador de filmes</p>
+      </div>
+    </div>
+    <div class="head__actions">
+      @if (messages().length > 1) {
+        <button
+          class="icon-btn"
+          type="button"
+          (click)="chat.clear()"
+          aria-label="Limpar conversa"
+          title="Limpar conversa"
+        >
+          ⟲
+        </button>
+      }
+      <button class="icon-btn" type="button" (click)="close()" aria-label="Fechar chat">
+        ✕
+      </button>
+    </div>
+  </header>
+
+  <!-- Mensagens -->
+  <div class="body cm-scroll" #scroller>
+    @for (msg of messages(); track msg.id; let i = $index) {
+      <div class="msg" [class.msg--user]="msg.role === 'user'" [class.msg--error]="msg.error">
+        <div class="bubble">{{ msg.content }}</div>
+
+        @if (msg.degraded) {
+          <p class="degraded">Resposta do modo local — a IA esta indisponivel.</p>
+        }
+
+        <!-- Cards das recomendacoes, dentro do fluxo da conversa -->
+        @if (msg.movies?.length) {
+          <div class="recs">
+            @for (movie of msg.movies; track movie.id) {
+              <div class="rec">
+                <app-movie-card [movie]="movie" [compact]="true" (select)="pick($event)" />
+
+                @if (whyFor(i, movie.id); as why) {
+                  <p class="rec__why">{{ why }}</p>
+                }
+
+                <button class="rec__cta" type="button" (click)="pick(movie)">
+                  Ver detalhes
+                </button>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+
+    <!-- Indicador de digitacao -->
+    @if (sending()) {
+      <div class="msg msg--bot">
+        <div class="bubble bubble--typing" aria-label="Cinepipo esta digitando">
+          <span></span><span></span><span></span>
+        </div>
+      </div>
+    }
+
+    @if (chat.error(); as err) {
+      <p class="alert">{{ err }}</p>
+    }
+  </div>
+
+  <!-- Composer -->
+  <footer class="composer">
+    <textarea
+      #inputBox
+      class="composer__input"
+      rows="1"
+      [ngModel]="draft()"
+      (ngModelChange)="draft.set($event)"
+      (keydown)="onKeydown($event)"
+      placeholder="Digite sua vibe…"
+      aria-label="Mensagem para o Cinepipo"
+      [disabled]="sending()"
+    ></textarea>
+    <button
+      class="composer__send"
+      type="button"
+      (click)="submit()"
+      [disabled]="!draft().trim() || sending()"
+      aria-label="Enviar mensagem"
+    >
+      ➤
+    </button>
+  </footer>
+</aside>

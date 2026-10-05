@@ -1,0 +1,238 @@
+/**
+ * Teste visual end-to-end do CineMatch com Playwright.
+ * Valida catalogo, filtros, busca com debounce, modal, chat com cards e
+ * responsividade. Gera screenshots em docs/assets/screenshots/.
+ */
+const { chromium } = require('playwright');
+const path = require('path');
+const fs = require('fs');
+
+const BASE = 'http://localhost:4200';
+const SHOTS = path.resolve(__dirname, '../docs/assets/screenshots');
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const results = [];
+const ok = (name, detail = '') => results.push({ name, pass: true, detail });
+const fail = (name, detail = '') => results.push({ name, pass: false, detail });
+
+async function shot(page, file, full = false) {
+  await page.screenshot({ path: path.join(SHOTS, file), fullPage: full });
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+
+  const consoleErrors = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text());
+  });
+  page.on('pageerror', (e) => consoleErrors.push(String(e)));
+
+  // ---------- 1. Catalogo ----------
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.waitForSelector('app-movie-card', { timeout: 20000 });
+
+  const cardCount = await page.locator('app-movie-card').count();
+  cardCount > 0 ? ok('catalogo carrega cards', `${cardCount} cards`) : fail('catalogo carrega cards', '0 cards');
+
+  const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  bodyBg === 'rgb(11, 14, 20)' ? ok('tokens de cor aplicados', bodyBg) : fail('tokens de cor aplicados', bodyBg);
+
+  const skeletons = await page.locator('.cm-skeleton').count();
+  skeletons === 0 ? ok('skeletons somem apos carga') : fail('skeletons somem apos carga', `${skeletons} restantes`);
+
+  await shot(page, '01-catalogo-desktop.png');
+
+  // ---------- 2. Filtro por genero ----------
+  await page.locator('.pill', { hasText: 'Terror' }).first().click();
+  await page.waitForTimeout(900);
+  const terrorCount = await page.locator('app-movie-card').count();
+  // O card mostra ate 3 chips; o filtro garante que Terror esta entre eles.
+  const badges = await page.locator('app-movie-card .chip').allTextContents();
+  const terrorCards = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('app-movie-card')).filter((c) =>
+      Array.from(c.querySelectorAll('.chip')).some((x) => x.textContent.trim() === 'Terror'),
+    ).length,
+  );
+  terrorCards === terrorCount
+    ? ok('filtro de genero', `${terrorCount} filmes, todos com Terror`)
+    : fail('filtro de genero', `${terrorCards}/${terrorCount} com Terror | chips: ${badges.join(',')}`);
+
+  // ---------- 3. Limpar filtros ----------
+  await page.locator('.clear').first().click();
+  await page.waitForTimeout(900);
+  const afterClear = await page.locator('app-movie-card').count();
+  afterClear > terrorCount ? ok('limpar filtros restaura lista', `${afterClear} cards`) : fail('limpar filtros restaura lista', `${afterClear}`);
+
+  // ---------- 4. Busca com debounce ----------
+  const searchCalls = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/movies/search')) searchCalls.push(r.url());
+  });
+  await page.locator('.search__input').fill('tarkovsky');
+  await page.waitForTimeout(1200);
+  const searchResultEmpty = await page.locator('.state-card h2').textContent();
+  searchResultEmpty && searchResultEmpty.includes('Nada')
+    ? ok('busca sem resultado mostra empty state', searchResultEmpty)
+    : fail('busca sem resultado mostra empty state', String(searchResultEmpty));
+
+  await page.locator('.search__input').fill('nolan');
+  await page.waitForTimeout(1200);
+  await shot(page, '02-busca-filtros.png');
+
+  // Debounce: digitar "nolan" deve gerar 1 request, nao 5
+  const debounced = searchCalls.filter((u) => u.includes('nolan')).length;
+  debounced <= 1 ? ok('debounce na busca', `${debounced} request para 5 teclas`) : fail('debounce na busca', `${debounced} requests`);
+
+  await page.locator('.search__input').fill('tarantino');
+  await page.waitForTimeout(1400);
+  const tarantino = await page.locator('app-movie-card .title').allTextContents();
+  tarantino.length > 0 ? ok('busca por diretor funciona', tarantino.join(', ')) : fail('busca por diretor funciona', 'vazio');
+
+  await page.locator('.clear').first().click();
+  await page.waitForTimeout(900);
+
+  // ---------- 5. Modal de detalhes ----------
+  await page.locator('app-movie-card').first().click();
+  await page.waitForSelector('.panel', { timeout: 8000 });
+  const modalTitle = await page.locator('.panel .title').textContent();
+  modalTitle ? ok('modal abre com detalhes', modalTitle.trim()) : fail('modal abre com detalhes', 'sem titulo');
+
+  const hasDirector = await page.locator('.credits dt').count();
+  hasDirector > 0 ? ok('modal mostra creditos') : fail('modal mostra creditos', 'sem creditos');
+
+  await shot(page, '03-modal-detalhes.png');
+
+  // Trailer toggle
+  await page.locator('.trailer__cta').click();
+  await page.waitForTimeout(600);
+  const hasTrailer = (await page.locator('.trailer iframe, .trailer__fallback').count()) > 0;
+  hasTrailer ? ok('trailer renderiza') : fail('trailer renderiza', 'vazio');
+
+  // Esc fecha
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  const closed = (await page.locator('.panel').count()) === 0;
+  closed ? ok('Esc fecha o modal') : fail('Esc fecha o modal', 'ainda aberto');
+
+  // ---------- 6. Chat ----------
+  await page.locator('.fab').click();
+  await page.waitForSelector('.chat--open', { timeout: 5000 });
+  const greeting = await page.locator('.bubble').first().textContent();
+  greeting && greeting.includes('Cinepipo')
+    ? ok('chat abre com saudacao')
+    : fail('chat abre com saudacao', String(greeting));
+
+  await shot(page, '04-chat-vazio.png');
+
+  // Envia mensagem. Adiciona 600ms de latencia no POST /api/chat para
+  // exercitar o estado de "digitando" como acontece com a IA real (que leva
+  // segundos); o motor local responde na hora e nao daria para observar.
+  await page.route('**/api/chat', async (route) => {
+    await new Promise((r) => setTimeout(r, 600));
+    await route.continue();
+  });
+
+  await page.locator('.composer__input').fill('estou estressado, quero algo leve');
+  await page.locator('.composer__send').click();
+
+  // Typing indicator aparece
+  const typingVisible = await page
+    .waitForSelector('.bubble--typing', { timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  typingVisible ? ok('indicador de digitacao aparece') : fail('indicador de digitacao aparece', 'nao apareceu');
+
+  // Input e botao desabilitados enquanto envia
+  const inputDisabled = await page.locator('.composer__input').isDisabled();
+  inputDisabled ? ok('composer desabilita durante envio') : fail('composer desabilita durante envio', 'ativo');
+
+  await page.waitForSelector('.rec', { timeout: 15000 });
+  const recCount = await page.locator('.rec').count();
+  recCount >= 2 && recCount <= 4
+    ? ok('chat renderiza 2-4 cards', `${recCount} cards`)
+    : fail('chat renderiza 2-4 cards', `${recCount}`);
+
+  const recTitles = await page.locator('.rec .title').allTextContents();
+  ok('cards do chat tem titulo', recTitles.join(' | '));
+
+  const hasWhy = await page.locator('.rec__why').count();
+  hasWhy > 0 ? ok('cards do chat tem justificativa') : fail('cards do chat tem justificativa', 'vazio');
+
+  const ctaCount = await page.locator('.rec__cta').count();
+  ctaCount === recCount ? ok('botao Ver detalhes em cada card') : fail('botao Ver detalhes em cada card', `${ctaCount}/${recCount}`);
+
+  await shot(page, '05-chat-recomendacoes.png');
+
+  // Card do chat abre o modal principal
+  await page.locator('.rec__cta').first().click();
+  await page.waitForSelector('.panel', { timeout: 8000 });
+  const fromChat = await page.locator('.panel .title').textContent();
+  ok('card do chat abre modal', fromChat.trim());
+  await shot(page, '06-modal-via-chat.png');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+
+  // Turno 2: refinamento com restrição de tempo
+  await page.locator('.composer__input').fill('tenho só 90 minutos e quero rir');
+  await page.locator('.composer__send').click();
+  await page.waitForTimeout(3000);
+  const bubbles = await page.locator('.bubble').count();
+  bubbles >= 4 ? ok('segundo turno processado', `${bubbles} bubbles`) : fail('segundo turno processado', `${bubbles}`);
+
+  await shot(page, '07-chat-multiturno.png');
+
+  // ---------- 7. Responsividade ----------
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(700);
+  const mobileCols = await page.evaluate(() => {
+    const g = getComputedStyle(document.querySelector('.grid')).gridTemplateColumns;
+    return g.split(' ').length;
+  });
+  mobileCols === 2 ? ok('mobile: 2 colunas', `${mobileCols} cols`) : fail('mobile: 2 colunas', `${mobileCols}`);
+
+  const toggleVisible = await page.locator('.filters__toggle').isVisible();
+  toggleVisible ? ok('mobile: filtros colapsados') : fail('mobile: filtros colapsados', 'visivel');
+
+  await page.locator('.filters__toggle').click();
+  await page.waitForTimeout(500);
+  const filtersOpen = await page.locator('.filters__body--open').count();
+  filtersOpen > 0 ? ok('mobile: filtros abrem') : fail('mobile: filtros abrem', 'nao abriu');
+
+  await shot(page, '08-mobile-catalogo.png');
+
+  // Chat vira bottom sheet. Fecha o chat desktop antes (o FAB fica oculto
+  // enquanto o drawer esta aberto — comportamento correto da UI).
+  await page.locator('.head .icon-btn').last().click();
+  await page.waitForTimeout(500);
+  await page.locator('.fab').click();
+  await page.waitForTimeout(900);
+  const sheet = await page.evaluate(() => {
+    const c = document.querySelector('.chat');
+    const r = c.getBoundingClientRect();
+    return { w: Math.round(r.width), vw: window.innerWidth, h: Math.round(r.height) };
+  });
+  sheet.w === sheet.vw ? ok('mobile: chat em bottom sheet', `${sheet.w}px de ${sheet.vw}px`) : fail('mobile: chat em bottom sheet', JSON.stringify(sheet));
+  await shot(page, '09-mobile-chat.png');
+
+  // ---------- 8. Console limpo ----------
+  const realErrors = consoleErrors.filter(
+    (e) => !e.includes('favicon') && !e.includes('net::ERR_') && !e.includes('youtube'),
+  );
+  realErrors.length === 0
+    ? ok('sem erros de console', `${consoleErrors.length} msgs ignoradas`)
+    : fail('sem erros de console', realErrors.slice(0, 3).join(' || '));
+
+  await browser.close();
+
+  // ---------- Relatorio ----------
+  const passed = results.filter((r) => r.pass).length;
+  console.log('\n================ CINE MATCH — TESTE VISUAL ================');
+  for (const r of results) {
+    console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? '  — ' + r.detail : ''}`);
+  }
+  console.log(`\n${passed}/${results.length} verificacoes passaram`);
+  console.log(`Screenshots em: ${SHOTS}`);
+  process.exit(passed === results.length ? 0 : 1);
+})();

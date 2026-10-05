@@ -1,0 +1,43 @@
+sequenceDiagram
+    autonumber
+    actor U as Usuário
+    participant UI as Angular (Catalog/Chatbot)
+    participant CS as ChatService
+    participant MS as MovieService
+    participant API as Express API
+    participant IA as Gemini/OpenAI/Anthropic
+    participant LE as Motor Local
+    participant TM as TMDB
+
+    U->>UI: digita "estou estressado, quero algo leve"
+    UI->>CS: send(texto)
+    CS->>CS: push mensagem do usuário
+    CS->>API: POST /api/chat {message, history}
+
+    API->>IA: prompt + catálogo (JSON mode)
+    alt IA configurada (AI_PROVIDER != none)
+        IA-->>API: {message, recommendations[movieId]}
+        API->>API: sanitize (ids válidos, máx 4)
+    else IA ausente ou falhou
+        API->>LE: recommend(texto, histórico)
+        LE->>LE: analisa vibe/gênero/duração/negação
+        LE-->>API: {message, recommendations}
+        API-->>UI: degraded = true
+    end
+
+    API-->>CS: resposta normalizada
+    CS->>MS: detail(movieId) para cada card
+    MS->>API: GET /api/movies/:id
+    API->>TM: GET /movie/:id (se USE_TMDB)
+    TM-->>API: metadados + trailer
+    API-->>MS: filme completo
+    MS-->>CS: Movie[]
+    CS->>CS: signal update
+    CS-->>UI: re-render com cards
+    UI-->>U: texto + cards interativos
+
+    U->>UI: clica "Ver detalhes" no card
+    UI->>MS: detail(id)
+    MS->>API: GET /api/movies/:id
+    API-->>MS: sinopse, duração, direção, elenco, trailer
+    MS-->>UI: abre MovieDetailModal

@@ -1,0 +1,111 @@
+@if (movie()) {
+  <div
+    class="overlay"
+    (click)="onOverlay($event)"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="'Detalhes de ' + detail()?.title"
+  >
+    <div class="panel">
+      <button #closeBtn class="close" type="button" (click)="close()" aria-label="Fechar">
+        ✕
+      </button>
+
+      @if (detail(); as d) {
+        <div class="layout">
+          <div class="art">
+            @if (posterUrl()) {
+              <img [src]="posterUrl()" [alt]="d.title" />
+            } @else {
+              <div class="art__fallback" aria-hidden="true">{{ initials() }}</div>
+            }
+          </div>
+
+          <div class="content">
+            <h2 class="title">{{ d.title }}</h2>
+            @if (d.original_title && d.original_title !== d.title) {
+              <p class="original">{{ d.original_title }}</p>
+            }
+
+            <ul class="facts">
+              @if (d.year) {
+                <li>{{ d.year }}</li>
+              }
+              @if (d.runtime) {
+                <li>{{ d.runtime }} min</li>
+              }
+              @if (d.rating) {
+                <li class="fact--rating">⭐ {{ d.rating.toFixed(1) }}</li>
+              }
+            </ul>
+
+            @if (d.genres.length) {
+              <ul class="genres">
+                @for (g of d.genres; track g) {
+                  <li class="chip">{{ g }}</li>
+                }
+              </ul>
+            }
+
+            <p class="overview">{{ d.overview }}</p>
+
+            <dl class="credits">
+              @if (d.director) {
+                <div>
+                  <dt>Direção</dt>
+                  <dd>{{ d.director }}</dd>
+                </div>
+              }
+              @if (d.cast.length) {
+                <div>
+                  <dt>Elenco</dt>
+                  <dd>{{ d.cast.join(', ') }}</dd>
+                </div>
+              }
+            </dl>
+
+            @if (state() === 'error') {
+              <p class="note note--error">
+                Nao consegui carregar os detalhes completos. Mostrando o que ja sei.
+              </p>
+            }
+            @if (state() === 'loading') {
+              <p class="note">Carregando detalhes…</p>
+            }
+
+            <div class="trailer">
+              @if (showTrailer()) {
+                @if (trailerUrl(); as url) {
+                  <iframe
+                    [src]="url"
+                    [title]="'Trailer de ' + d.title"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture"
+                    referrerpolicy="strict-origin-when-cross-origin"
+                    allowfullscreen
+                  ></iframe>
+                } @else {
+                  <button class="trailer__fallback" type="button" (click)="searchTrailer()">
+                    ▶ Nao tenho o trailer aqui, abrir no YouTube
+                  </button>
+                }
+              } @else {
+                <button class="trailer__cta" type="button" (click)="toggleTrailer()">
+                  ▶ Ver trailer
+                </button>
+              }
+            </div>
+          </div>
+        </div>
+      } @else {
+        <div class="loading">
+          <div class="cm-skeleton" style="height: 280px; width: 200px"></div>
+          <div class="loading__text">
+            <div class="cm-skeleton" style="height: 24px; width: 70%"></div>
+            <div class="cm-skeleton" style="height: 16px; width: 40%"></div>
+            <div class="cm-skeleton" style="height: 80px; width: 100%"></div>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+}

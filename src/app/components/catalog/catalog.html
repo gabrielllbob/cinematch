@@ -1,0 +1,163 @@
+<div class="page" [class.page--chat-open]="chat.open()">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true">▣</span>
+      <h1 class="brand__name">CineMatch</h1>
+    </div>
+
+    <div class="search">
+      <span class="search__icon" aria-hidden="true">🔍</span>
+      <input
+        class="search__input"
+        type="search"
+        placeholder="Buscar por título ou ator…"
+        [ngModel]="query()"
+        (ngModelChange)="onQueryChange($event)"
+        aria-label="Buscar filmes"
+      />
+    </div>
+  </header>
+
+  <!-- Filtros -->
+  <section class="filters" aria-label="Filtros">
+    <button
+      class="filters__toggle"
+      type="button"
+      (click)="filtersOpen.set(!filtersOpen())"
+      [attr.aria-expanded]="filtersOpen()"
+    >
+      Filtros
+      @if (activeFilterCount() > 0) {
+        <span class="badge">{{ activeFilterCount() }}</span>
+      }
+    </button>
+
+    <div class="filters__body" [class.filters__body--open]="filtersOpen()">
+      <ul class="genres">
+        @for (g of genres(); track g) {
+          <li>
+            <button
+              class="pill"
+              type="button"
+              [class.pill--on]="genre() === g"
+              (click)="toggleGenre(g)"
+            >
+              {{ g }}
+            </button>
+          </li>
+        }
+      </ul>
+
+      <div class="fields">
+        <label class="field">
+          <span class="field__label">Ano de</span>
+          <input
+            class="field__input"
+            type="number"
+            min="1900"
+            max="2100"
+            placeholder="1990"
+            [ngModel]="yearFrom()"
+            (ngModelChange)="setYearFrom($event)"
+          />
+        </label>
+
+        <label class="field">
+          <span class="field__label">até</span>
+          <input
+            class="field__input"
+            type="number"
+            min="1900"
+            max="2100"
+            placeholder="2025"
+            [ngModel]="yearTo()"
+            (ngModelChange)="setYearTo($event)"
+          />
+        </label>
+
+        <label class="field field--range">
+          <span class="field__label">
+            Nota mín. <strong>{{ minRating() ?? 0 }}</strong>
+          </span>
+          <input
+            class="field__range"
+            type="range"
+            min="0"
+            max="10"
+            step="0.5"
+            [ngModel]="minRating() ?? 0"
+            (ngModelChange)="setMinRating($event)"
+          />
+        </label>
+
+        @if (activeFilterCount() > 0 || query()) {
+          <button class="clear" type="button" (click)="clearFilters()">Limpar</button>
+        }
+      </div>
+    </div>
+  </section>
+
+  <p class="count">
+    @if (isLoading()) {
+      Carregando…
+    } @else {
+      {{ results().length }}
+      {{ results().length === 1 ? 'filme' : 'filmes' }}
+    }
+  </p>
+
+  <!-- Grade -->
+  <main class="grid">
+    @if (state() === 'loading') {
+      @for (i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; track i) {
+        <div class="skeleton-card">
+          <div class="cm-skeleton" style="aspect-ratio: 2/3"></div>
+          <div class="cm-skeleton" style="height: 14px; width: 80%; margin-top: 12px"></div>
+          <div class="cm-skeleton" style="height: 12px; width: 50%; margin-top: 8px"></div>
+        </div>
+      }
+    } @else if (state() === 'error') {
+      <div class="state-card">
+        <span class="state-card__icon" aria-hidden="true">⚠</span>
+        <h2>Deu ruim por aqui</h2>
+        <p>{{ errorMessage() }}</p>
+        <button class="state-card__cta" type="button" (click)="reload()">Tentar novamente</button>
+      </div>
+    } @else if (!hasResults()) {
+      <div class="state-card">
+        <span class="state-card__icon" aria-hidden="true">🍿</span>
+        <h2>Nada por aqui</h2>
+        <p>
+          @if (query()) {
+            Nenhum filme encontrado para "{{ query() }}".
+          } @else {
+            Nenhum filme combina com esses filtros.
+          }
+        </p>
+        <button class="state-card__cta" type="button" (click)="clearFilters()">
+          Limpar filtros
+        </button>
+      </div>
+    } @else {
+      @for (movie of results(); track movie.id) {
+        <app-movie-card [movie]="movie" (select)="openDetails($event)" />
+      }
+    }
+  </main>
+
+  <!-- FAB do chat -->
+  <button
+    class="fab"
+    type="button"
+    (click)="toggleChat()"
+    [class.fab--hidden]="chat.open()"
+    aria-label="Abrir chat com o Cinepipo"
+  >
+    <span aria-hidden="true">💬</span>
+    <span class="fab__label">Cinepipo</span>
+  </button>
+</div>
+
+<app-movie-detail-modal [movie]="selected()" (closed)="closeDetails()" />
+
+<app-chatbot (moviePick)="openDetails($event)" />

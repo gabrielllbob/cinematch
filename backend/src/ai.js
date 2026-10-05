@@ -1,0 +1,199 @@
+/**
+ * Camada de IA do Cinepipo.
+ *
+ * Com AI_PROVIDER=none usa o motor local. Com gemini/openai/anthropic faz uma
+ * chamada real e normaliza a saida para o mesmo contrato:
+ *   { message: string, recommendations: [{ movieId, why }] }
+ *
+ * Se a API falhar, cai no motor local e marca `degraded` — o chat nunca fica
+ * sem resposta.
+ */
+
+const { buildSystemPrompt } = require('./prompts');
+const { recommend } = require('./localEngine');
+const { catalog } = require('./data/catalog');
+
+const CONFIG = {
+  provider: (process.env.AI_PROVIDER || 'none').toLowerCase(),
+  gemini: { key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL || 'gemini-2.0-flash' },
+  openai: { key: process.env.OPENAI_API_KEY, model: process.env.OPENAI_MODEL || 'gpt-4o-mini' },
+  anthropic: { key: process.env.ANTHROPIC_API_KEY, model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5' },
+};
+
+/** O provedor esta configurado com credencial? */
+function aiAvailable() {
+  switch (CONFIG.provider) {
+    case 'gemini':
+      return Boolean(CONFIG.gemini.key);
+    case 'openai':
+      return Boolean(CONFIG.openai.key);
+    case 'anthropic':
+      return Boolean(CONFIG.anthropic.key);
+    default:
+      return false;
+  }
+}
+
+/** Extrai o JSON de uma resposta possivelmente envolvida em cercas de codigo. */
+function parseJson(text) {
+  if (!text) return null;
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const raw = fenced ? fenced[1] : text;
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start === -1 || end === -1) return null;
+  try {
+    return JSON.parse(raw.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+/** Descarta ids que nao existem no catalogo e trunca a lista em 4. */
+function sanitize(payload) {
+  if (!payload || typeof payload.message !== 'string') return null;
+  const known = new Set(catalog.map((m) => m.id));
+  const recs = Array.isArray(payload.recommendations)
+    ? payload.recommendations
+        .filter((r) => r && known.has(Number(r.movieId)))
+        .slice(0, 4)
+        .map((r) => ({
+          movieId: Number(r.movieId),
+          why: String(r.why || '').slice(0, 240),
+        }))
+    : [];
+  return { message: payload.message.trim().slice(0, 1200), recommendations: recs };
+}
+
+async function callGemini(messages) {
+  const { key, model } = CONFIG.gemini;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: messages.system }] },
+      contents: messages.history.map((m) => ({
+        role: m.role === 'bot' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+      })),
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.85,
+        maxOutputTokens: 1024,
+      },
+    }),
+  });
+  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const data = await res.json();
+  return data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
+}
+
+async function callOpenAI(messages) {
+  const { key, model } = CONFIG.openai;
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: messages.system },
+        ...messages.history.map((m) => ({
+          role: m.role === 'bot' ? 'assistant' : 'user',
+          content: m.content,
+        })),
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.85,
+      max_tokens: 900,
+    }),
+  });
+  if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const data = await res.json();
+  return data?.choices?.[0]?.message?.content || '';
+}
+
+async function callAnthropic(messages) {
+  const { key, model } = CONFIG.anthropic;
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model,
+      system: messages.system,
+      max_tokens: 900,
+      temperature: 0.85,
+      messages: messages.history.map((m) => ({
+        role: m.role === 'bot' ? 'assistant' : 'user',
+        content: m.content,
+      })),
+    }),
+  });
+  if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const data = await res.json();
+  return (data?.content || []).map((c) => c.text || '').join('');
+}
+
+/**
+ * Ponto de entrada do chat.
+ * @param {string} message
+ * @param {Array<{role:'user'|'bot', content:string}>} history
+ * @returns {Promise<{message, recommendations, degraded?}>}
+ */
+async function chat(message, history = []) {
+  const trimmed = String(message || '').trim();
+  if (!trimmed) {
+    return { message: 'Me manda uma vibe, um sentimento, ou ate o tempo que voce tem.', recommendations: [] };
+  }
+
+  // Historico seguro: no max 12 turnos, conteudo limitado.
+  const safeHistory = (Array.isArray(history) ? history : [])
+    .filter((h) => h && (h.role === 'user' || h.role === 'bot') && typeof h.content === 'string')
+    .slice(-12)
+    .map((h) => ({ role: h.role, content: h.content.slice(0, 1000) }));
+
+  if (!aiAvailable()) {
+    return { ...recommend(trimmed, safeHistory), provider: 'local' };
+  }
+
+  try {
+    const messages = {
+      system: buildSystemPrompt(catalog),
+      history: [...safeHistory, { role: 'user', content: trimmed }],
+    };
+
+    let raw;
+    switch (CONFIG.provider) {
+      case 'gemini':
+        raw = await callGemini(messages);
+        break;
+      case 'openai':
+        raw = await callOpenAI(messages);
+        break;
+      case 'anthropic':
+        raw = await callAnthropic(messages);
+        break;
+      default:
+        raw = '';
+    }
+
+    const parsed = sanitize(parseJson(raw));
+    if (!parsed) throw new Error('Resposta da IA fora do contrato esperado');
+
+    return { ...parsed, provider: CONFIG.provider };
+  } catch (err) {
+    // Degradacao graceful: a IA cai, o curador local assume.
+    console.warn(`[chat] ${CONFIG.provider} falhou (${err.message}); usando motor local.`);
+    return {
+      ...recommend(trimmed, safeHistory),
+      provider: 'local',
+      degraded: true,
+    };
+  }
+}
+
+module.exports = { chat, aiAvailable, activeProvider: () => (aiAvailable() ? CONFIG.provider : 'local') };

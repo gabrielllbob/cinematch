@@ -1,0 +1,173 @@
+# CineMatch
+
+Catálogo de filmes com busca e filtros, mais um chatbot curador que recomenda filmes
+conversando com você sobre seu dia, sua vibe e o tempo que você tem.
+
+**Funciona 100% offline, sem nenhuma chave de API.** Um catálogo de demonstração com 33
+filmes reais e um motor de recomendação local substituem o TMDB e a IA. Quando você tiver
+as chaves, ativa os dois serviços reais sem tocar em código.
+
+---
+
+## O que ele faz
+
+**Catálogo**
+- Grade de filmes com pôster, título, ano, duração, nota e gêneros
+- Busca em tempo real por título, ator ou diretor (com debounce de 320ms)
+- Filtros combináveis: gênero, ano de/até, nota mínima
+- Modal de detalhes com sinopse, duração, direção, elenco e trailer do YouTube
+
+**Cinepipo (o chatbot)**
+- Triagem conversacional: ele entende "tô estressado e quero algo leve", não "quero comédia"
+- Respeita restrições reais de tempo, humor e o que você quer evitar
+- Renderiza cards interativos **dentro da conversa**, com o mesmo visual do catálogo
+- Cada card abre o modal de detalhes
+- 2 a 4 filmes por interação, sempre justificados para o seu momento
+
+---
+
+## Requisitos
+
+- **Node.js 18 ou superior** (testado no 22 e 26)
+- Nada mais. Sem Docker, sem sudo, sem banco de dados.
+
+## Como rodar
+
+```bash
+# 1. Backend (porta 3000)
+cd backend
+npm install
+npm run dev
+
+# 2. Frontend (porta 4200) — em outro terminal
+npm install
+npm start
+```
+
+Abra **http://localhost:4200**.
+
+---
+
+## Ativando o TMDB e a IA reais
+
+O projeto já tem a integração pronta. Basta criar o `.env`:
+
+```bash
+cd backend
+cp .env.example .env
+```
+
+Depois preencha em `backend/.env`:
+
+```dotenv
+# Catálogo real
+TMDB_API_KEY=sua_chave
+USE_TMDB=true
+
+# IA real (escolha um)
+AI_PROVIDER=gemini
+GEMINI_API_KEY=sua_chave
+# ou: AI_PROVIDER=openai + OPENAI_API_KEY
+# ou: AI_PROVIDER=anthropic + ANTHROPIC_API_KEY
+```
+
+Reinicie o backend. `/api/health` mostra qual fonte está ativa.
+
+- Chave do TMDB: https://www.themoviedb.org/settings/api
+- Gemini: https://aistudio.google.com/apikey
+
+**Nenhuma chave chega ao navegador.** O Express é o único processo que lê o `.env`.
+
+---
+
+## O que acontece se a IA cair
+
+O backend cai automaticamente para o motor local de recomendação e marca a resposta como
+`degraded`. O chat mostra um aviso discreto e continua funcionando. Você nunca fica sem
+resposta.
+
+---
+
+## Trocando a personalidade do bot
+
+Tudo está em `backend/src/prompts.js`. O nome, o tom, as regras de triagem e o formato da
+saída ficam no mesmo arquivo. Edite e reinicie — nada mais no sistema muda.
+
+---
+
+## Testes
+
+```bash
+# Requer os dois servidores rodando
+npm install --no-save playwright
+npx playwright install chromium
+node e2e/visual-test.cjs
+```
+
+O teste cobre catálogo, filtros, debounce, busca por diretor, modal, trailer, atalho de
+fechamento, chat com múltiplos turnos, cards dentro da conversa e responsividade. Gera
+screenshots em `docs/assets/screenshots/`.
+
+**Última execução: 26/26 verificações passaram, 0 erros de console.**
+
+---
+
+## Documentação
+
+| Arquivo | Conteúdo |
+|---------|----------|
+| [`PLANO.md`](PLANO.md) | Requisitos, escopo, arquitetura, mapa de rotas |
+| [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) | Tokens, tipografia, componentes, wireframes, contraste WCAG |
+| [`docs/documentacao_tecnica.pdf`](docs/documentacao_tecnica.pdf) | Documento completo com telas e diagramas |
+| [`docs/documentacao_tecnica.docx`](docs/documentacao_tecnica.docx) | Mesmo documento, editável |
+| `docs/diagramas/` | DER e UML de sequência em Mermaid |
+
+Para regerar a documentação: `python docs/gerar_docs.py`
+
+---
+
+## Estrutura
+
+```
+cinematch/
+├── src/                          # Angular
+│   ├── styles.scss               # Design tokens
+│   └── app/
+│       ├── models.ts
+│       ├── services/             # MovieService, ChatService
+│       └── components/
+│           ├── catalog/          # Layout + filtros + busca
+│           ├── movie-card/       # Card reutilizável (grade e chat)
+│           ├── movie-detail-modal/
+│           └── chatbot/          # Drawer do Cinepipo
+├── backend/
+│   ├── .env.example
+│   └── src/
+│       ├── server.js             # Express
+│       ├── movies.js             # TMDB ou catálogo local
+│       ├── ai.js                 # Gemini/OpenAI/Anthropic + fallback
+│       ├── localEngine.js        # Motor de recomendação por regras
+│       ├── prompts.js            # A alma do bot
+│       └── data/catalog.js       # 33 filmes de demonstração
+├── e2e/visual-test.cjs
+└── docs/
+```
+
+---
+
+## API
+
+| Método | Rota | Descrição |
+|--------|------|-----------|
+| GET | `/api/health` | Estado do serviço e fontes ativas |
+| GET | `/api/genres` | Gêneros disponíveis |
+| GET | `/api/movies` | Lista com `genre`, `yearFrom`, `yearTo`, `minRating` |
+| GET | `/api/movies/search?q=` | Busca por título, ator ou diretor |
+| GET | `/api/movies/:id` | Detalhes + trailer |
+| POST | `/api/chat` | `{message, history}` → `{message, recommendations}` |
+
+---
+
+## Stack
+
+Angular 22 (standalone, Signals) · Node.js · Express · TMDB API · Gemini / OpenAI / Anthropic

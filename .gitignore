@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+.yarn/
+
+# Build output
+/dist
+/tmp
+/out-tsc
+/bazel-out
+/.angular/
+/build/
+*.tsbuildinfo
+
+# Environment — NUNCA versionar segredos
+.env
+.env.*
+!.env.example
+
+# Testes
+/coverage
+/test-results
+/playwright-report
+/blob-report
+/.playwright/
+/libpeerconnection.log
+testem.log
+__screenshots__/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# IDEs e SO
+.idea/
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+.vscode/*
+!.vscode/extensions.json
+.history/
+.DS_Store
+Thumbs.db
+*.swp

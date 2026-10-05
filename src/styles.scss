@@ -1,0 +1,147 @@
+/* Design tokens do CineMatch.
+   Fonte unica de verdade — nenhum componente define cor ou espaco proprio. */
+
+:root {
+  --cm-bg: #0b0e14;
+  --cm-surface: #141924;
+  --cm-surface-2: #1d2430;
+  --cm-border: #2a3340;
+
+  --cm-primary: #f5a524;
+  --cm-primary-hover: #ffb84d;
+  --cm-secondary: #5b8def;
+  --cm-accent: #22d3ee;
+
+  --cm-success: #34d399;
+  --cm-warning: #fbbf24;
+  --cm-danger: #f87171;
+
+  --cm-text: #e8ecf2;
+  --cm-text-muted: #98a2b3;
+  --cm-text-faint: #6b7684;
+
+  --cm-s1: 4px;
+  --cm-s2: 8px;
+  --cm-s3: 12px;
+  --cm-s4: 16px;
+  --cm-s5: 24px;
+  --cm-s6: 32px;
+  --cm-s7: 48px;
+  --cm-s8: 64px;
+
+  --cm-r-sm: 6px;
+  --cm-r-md: 10px;
+  --cm-r-lg: 16px;
+  --cm-r-xl: 24px;
+  --cm-r-full: 999px;
+
+  --cm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --cm-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
+  --cm-shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.6);
+
+  --cm-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    system-ui, sans-serif;
+
+  --cm-transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+
+  --cm-chat-width: 380px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--cm-bg);
+  color: var(--cm-text);
+  font-family: var(--cm-font);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+input,
+select {
+  font-family: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cm-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Skeleton: gradiente animado, respeita prefers-reduced-motion ---- */
+@keyframes cm-shimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+
+.cm-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--cm-surface-2) 25%,
+    var(--cm-border) 50%,
+    var(--cm-surface-2) 75%
+  );
+  background-size: 800px 100%;
+  animation: cm-shimmer 1.4s infinite linear;
+  border-radius: var(--cm-r-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-skeleton {
+    animation: none;
+    background: var(--cm-surface-2);
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ---- Scrollbar discreta ---- */
+.cm-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--cm-border) transparent;
+}
+.cm-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.cm-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cm-scroll::-webkit-scrollbar-thumb {
+  background: var(--cm-border);
+  border-radius: var(--cm-r-full);
+}
+
+/* ---- Utilitarios compartilhados ---- */
+.cm-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
