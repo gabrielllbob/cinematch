@@ -1,0 +1,46 @@
+sequenceDiagram
+    autonumber
+    actor U as Usuário
+    participant UI as Angular (Catalog/Chatbot)
+    participant CS as ChatService
+    participant API as Express API
+    participant PL as Planejador (IA)
+    participant CAT as Catálogo (TMDB)
+    participant IA as Resposta (IA)
+    participant LE as Motor Local
+
+    U->>UI: digita "algo do Kubrick"
+    UI->>CS: send(texto)
+    CS->>CS: push mensagem do usuário
+    CS->>API: POST /api/chat {message, history}
+
+    API->>PL: pedido + instrução de extrair filtros
+    PL-->>API: {person, genres, language, decadeFrom/To, minRating, maxRuntime, sort}
+
+    API->>CAT: /search/person + /movie_credits
+    Note over CAT: O /search/movie casa só por título e traria<br/>documentários sobre o diretor. Aqui filtramos<br/>o crew por job=Director.
+    CAT-->>API: candidatos (até 40)
+
+    alt candidatos encontrados
+        API->>IA: candidatos + persona do Cinepipo
+        IA-->>API: {message, recommendations[movieId]}
+        API->>API: sanitize (ids válidos, máx 4)
+    else nenhum candidato
+        API->>CAT: /discover com os filtros
+        CAT-->>API: candidatos
+        API->>IA: candidatos + persona
+        IA-->>API: {message, recommendations}
+    end
+
+    API-->>CS: resposta normalizada (provider, degraded)
+    CS->>API: GET /api/movies/:id para cada card
+    API-->>CS: filme completo (pôster, nota, trailer)
+    CS-->>UI: signal update
+    UI-->>U: texto + cards interativos
+
+    U->>UI: clica "Ver detalhes" no card
+    UI->>API: GET /api/movies/:id
+    API-->>UI: sinopse, duração, direção, elenco, trailer
+    UI-->>U: MovieDetailModal
+
+    Note over API,LE: Se a IA falhar em qualquer etapa, o motor local<br/>assume e a resposta vem com degraded: true.<br/>O chat nunca fica sem resposta.

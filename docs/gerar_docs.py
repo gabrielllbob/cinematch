@@ -16,16 +16,28 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.lib import colors
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Image as RLImage, Table, TableStyle, PageBreak,
+    SimpleDocTemplate, Paragraph, Spacer, Image as RLImage, Table, TableStyle,
+    PageBreak, KeepTogether,
 )
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-SHOTS = os.path.join(ROOT, 'assets', 'screenshots')
+SHOTS = os.path.join(ROOT, 'assets', 'docs-img')  # JPEG otimizado (ver otimizar_imagens.py)
 DIAGRAMS = os.path.join(ROOT, 'assets', 'diagrams')
 OUT_DOCX = os.path.join(ROOT, 'documentacao_tecnica.docx')
 OUT_PDF = os.path.join(ROOT, 'documentacao_tecnica.pdf')
 
-VERSION = '1.0.0'
+def _find_img(base, name):
+    """Aceita o nome com .png ou .jpg — o conteudo referencia PNG, mas o
+    documento usa a versao otimizada em JPEG."""
+    stem = os.path.splitext(name)[0]
+    for ext in ('.jpg', '.png'):
+        p = os.path.join(base, stem + ext)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+VERSION = '1.1.0'
 DATE = datetime.date.today().strftime('%d/%m/%Y')
 AUTHOR = 'Equipe de Desenvolvimento — Cinematch'
 
@@ -128,16 +140,21 @@ SECOES = [
         'titulo': '5. Protótipos e Telas',
         'paragrafos': [
             'As telas abaixo foram capturadas da aplicação em execução, não desenhadas. Todos os '
-            ' fluxos foram validados automaticamente: 26 de 26 verificações passaram, sem erros '
-            'de console.',
+            'fluxos foram validados automaticamente: 61 verificacoes passaram em tres suites '
+            '(30 visuais, 14 do feed infinito, 17 da documentacao da API), sem erros de console.',
         ],
         'telas': [
             ('01-catalogo-desktop.png', 'Catálogo — Desktop',
-             'Grade responsiva com pôster, título, ano, duração, nota e gêneros. Busca no topo e '
-             'filtros combináveis por gênero, ano e nota mínima.'),
+             'Grade responsiva com pôster, título, ano, duração, nota e gêneros. Busca no topo, '
+             'filtros combináveis por gênero, ano e nota mínima, e ordenação em quatro critérios. '
+             'Quando não há imagem, o card gera uma capa procedural a partir do id do filme.'),
+            ('10-feed-infinito.png', 'Feed infinito',
+             'Sem botões de paginação: o catálogo carrega de 20 em 20 conforme a rolagem, '
+             'até 500 páginas. Trocar filtro ou ordenação reinicia o feed.'),
             ('02-busca-filtros.png', 'Busca com debounce',
-             'A busca dispara após 320ms de inatividade. Verificamos que 5 teclas-digitadas geram '
-             'apenas 1 requisição à API.'),
+             'A busca dispara após 320ms de inatividade. Verificamos que 6 teclas digitadas geram '
+             'apenas 1 requisição à API. Durante a busca o sentinela some: o resultado cabe '
+             'numa tela.'),
             ('03-modal-detalhes.png', 'Modal de detalhes',
              'Sinopse, duração, direção, elenco e trailer do YouTube. Fecha por botão, clique '
              'no overlay ou tecla Esc.'),
@@ -153,6 +170,9 @@ SECOES = [
             ('09-mobile-chat.png', 'Chat — Mobile',
              'Em telas estreitas o drawer vira bottom sheet ocupando 78% da altura, com indicador '
              'de arraste.'),
+            ('11-swagger.png', 'Documentação da API',
+             'Swagger em /api-docs, com o botão “Try it out” para chamar cada endpoint direto '
+             'do navegador. A especificação OpenAPI fica em /api-docs.json.'),
         ],
     },
     {
@@ -173,7 +193,9 @@ SECOES = [
     {
         'titulo': '7. API REST',
         'paragrafos': [
-            'A API expõe seis rotas. Todas devolvem JSON e nenhuma exige autenticação nesta fase.',
+            'A API expõe 8 rotas de negócio, sem autenticação nesta fase, mais 2 de documentação. '
+            'A documentação é interativa: Swagger em /api-docs (com Try it out para chamar '
+            'cada endpoint direto do navegador) e a especificação OpenAPI 3.0 em /api-docs.json.',
         ],
         'endpoints': [
             ['Método', 'Rota', 'Descrição'],
@@ -182,7 +204,10 @@ SECOES = [
             ['GET', '/api/movies', 'Lista com filtros genre, yearFrom, yearTo, minRating'],
             ['GET', '/api/movies/search?q=', 'Busca por título, ator ou diretor'],
             ['GET', '/api/movies/:id', 'Detalhes completos + trailer'],
+            ['GET', '/api/sorts', 'Opcoes de ordenacao (a UI le daqui)'],
             ['POST', '/api/chat', 'Recebe {message, history} e devolve {message, recommendations}'],
+            ['GET', '/api-docs', 'Swagger UI interativo, com "Try it out"'],
+            ['GET', '/api-docs.json', 'Especificacao OpenAPI 3.0 em JSON'],
         ],
     },
     {
@@ -201,24 +226,27 @@ SECOES = [
     {
         'titulo': '9. Validação Realizada',
         'paragrafos': [
-            'A aplicação foi executada e testada de ponta a ponta. O teste visual automatizado '
-            'cobre catálogo, filtros, debounce, busca por diretor, modal, trailer, atalho de '
-            'fechamento, chat com múltiplos turnos, cards dentro da conversa e responsividade.',
+            'A aplicação foi executada e testada de ponta a ponta em tres suites: visual (30), '
+            'feed infinito (14) e documentacao da API (17). Cobrem catálogo, filtros, debounce, '
+            'busca por diretor, modal, trailer, chat multiturno, cards na conversa, '
+            'responsividade, scroll infinito e o Swagger.',
         ],
         'testes': [
-            ['Verificação', 'Resultado'],
-            ['Catálogo carrega com cards', '33 filmes'],
-            ['Filtro por gênero', '2 filmes, todos com Terror'],
-            ['Debounce da busca', '1 requisição para 5 teclas'],
-            ['Busca por diretor', 'Pulp Fiction (Tarantino)'],
-            ['Modal abre, mostra créditos e trailer', 'OK'],
-            ['Esc fecha o modal', 'OK'],
-            ['Chat renderiza cards na conversa', '4 cards com justificativa e CTA'],
-            ['Card do chat abre o modal principal', 'OK'],
-            ['Segundo turno refina a seleção', 'OK'],
-            ['Mobile: 2 colunas + filtros recolhidos', 'OK'],
-            ['Mobile: chat em bottom sheet', '390px de 390px'],
-            ['Erros de console', '0'],
+            ['Suite', 'Verificacao', 'Resultado'],
+            ['Visual', 'Catalogo carrega com cards', '33 no demo / 20 no TMDB'],
+            ['Visual', 'Filtro por genero', '20/20 com Terror'],
+            ['Visual', 'Debounce da busca', '1 requisicao para 6 teclas'],
+            ['Visual', 'Busca por diretor', 'Pulp Fiction (Tarantino)'],
+            ['Visual', 'Modal, trailer e atalho de fechamento', 'OK'],
+            ['Visual', 'Chat renderiza cards na conversa', '3-4 cards com justificativa'],
+            ['Visual', 'Mobile: 2 colunas e bottom sheet', 'OK'],
+            ['Feed', 'Rolar carrega mais filmes', '20 -> 160'],
+            ['Feed', 'Nenhum duplicado apos rolar', '0 repetidos'],
+            ['Feed', 'Filtro e ordenacao reiniciam o feed', 'OK'],
+            ['API', 'Swagger UI renderiza e Try it out chama o backend', '8 operacoes'],
+            ['API', 'Contrato bate com a resposta real', 'Movie: 15 campos'],
+            ['API', 'Id invalido devolve 400, inexistente 404', 'OK'],
+            ['Total', 'Verificacoes em 3 suites', '61 / 61'],
         ],
     },
     {
@@ -342,14 +370,16 @@ def build_docx():
             r.font.color.rgb = BG
 
         for img, titulo, descricao in sec.get('telas', []):
-            path = os.path.join(SHOTS, img)
-            if os.path.exists(path):
+            path = _find_img(SHOTS, img)
+            if path:
                 cap = doc.add_paragraph()
                 cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 r = cap.add_run(titulo)
                 r.font.bold = True
                 r.font.size = Pt(11)
-                doc.add_picture(path, width=Inches(6.0))
+                # 5.6in: com 6.0 a imagem de 1440x900 ficava 3.75in de altura e
+                # empurrava a legenda para a pagina seguinte no Word tambem.
+                doc.add_picture(path, width=Inches(5.6))
                 doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 d2 = doc.add_paragraph(descricao)
                 d2.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -366,7 +396,7 @@ def build_docx():
                 r = cap.add_run(titulo)
                 r.font.bold = True
                 r.font.size = Pt(11)
-                doc.add_picture(path, width=Inches(6.3))
+                doc.add_picture(path, width=Inches(6.0))
                 doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 doc.add_paragraph()
 
@@ -440,7 +470,7 @@ def build_pdf():
         ['Data', DATE],
         ['Autor', AUTHOR],
         ['Stack', 'Angular 22 · Node.js/Express · TMDB · Gemini/OpenAI/Anthropic'],
-        ['Status', 'Validado — 26/26 verificações visuais, 0 erros de console'],
+        ['Status', 'Validado — 61 verificacoes em 3 suites, 0 erros de console'],
     ]
     t = Table(cover, colWidths=[3.2 * cm, 11 * cm], hAlign='CENTER')
     t.setStyle(TableStyle([
@@ -461,7 +491,7 @@ def build_pdf():
 
         for key in ('tabela_arq', 'tokens', 'estados', 'endpoints', 'testes'):
             if key in sec:
-                story.append(_pdf_table(sec[key]))
+                story.append(_pdf_table(sec[key], body))
 
         if 'regras' in sec:
             story.append(Paragraph('Diretrizes de comportamento', h2))
@@ -473,30 +503,69 @@ def build_pdf():
             story.append(Paragraph(
                 '<br/>'.join(sec['comandos']).replace(' ', '&nbsp;'), code))
 
-        for img, titulo, descricao in sec.get('telas', []):
-            path = os.path.join(SHOTS, img)
-            if os.path.exists(path):
-                story.append(Paragraph(f'<b>{titulo}</b>', ParagraphStyle('ct', parent=body, alignment=1,
-                                                                        spaceBefore=10, spaceAfter=5)))
-                story.append(_pdf_image(path, 15.5 * cm))
-                story.append(Paragraph(descricao, cap))
+        # Duas figuras por pagina, com quebra explicita. Sem o PageBreak, o
+        # reportlab empilha ate a proxima nao caber e a ultima fica sozinha
+        # numa pagina — era o que dava a aparencia de "coisa em cima da outra".
+        telas = sec.get('telas', [])
+        for i, (img, titulo, descricao) in enumerate(telas):
+            path = _find_img(SHOTS, img)
+            if not path:
+                continue
+            if i > 0 and i % 2 == 0:
+                story.append(PageBreak())
+            story.append(KeepTogether([
+                Paragraph(f'<b>{titulo}</b>', ParagraphStyle('ct', parent=body, alignment=1,
+                                                              spaceBefore=8, spaceAfter=3)),
+                _pdf_image(path, 12.4),
+                Paragraph(descricao, cap),
+            ]))
 
         # Os diagramas pertencem apenas a secao de modelagem de dados.
         for img, titulo in sec.get('diagramas', []):
             path = os.path.join(DIAGRAMS, img)
             if os.path.exists(path):
-                story.append(Paragraph(f'<b>{titulo}</b>', ParagraphStyle('dt', parent=body, alignment=1,
-                                                                        spaceBefore=10, spaceAfter=5)))
-                story.append(_pdf_image(path, 15.5 * cm))
-                story.append(Spacer(1, 10))
+                story.append(KeepTogether([
+                    Paragraph(f'<b>{titulo}</b>', ParagraphStyle('dt', parent=body, alignment=1,
+                                                                  spaceBefore=10, spaceAfter=4)),
+                    _pdf_image(path, 14.5),
+                    Spacer(1, 8),
+                ]))
 
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return OUT_PDF
 
 
-def _pdf_table(rows):
-    t = Table(rows, colWidths=[5.2 * cm, 3.2 * cm, 7.8 * cm] if len(rows[0]) == 3 else
-                                   [3.6 * cm, 4.4 * cm, 8.2 * cm], repeatRows=1)
+# Largura util do A4 com as margens de 2cm.
+USABLE_W = A4[0] - 4 * cm
+
+# Proporcoes por numero de colunas. A soma e sempre 1.0, entao a tabela
+# ocupa exatamente a largura util — sem invadir a margem.
+COL_RATIOS = {
+    2: [0.28, 0.72],
+    3: [0.22, 0.20, 0.58],
+    4: [0.14, 0.30, 0.28, 0.28],
+}
+
+
+def _pdf_table(rows, body_style):
+    """Tabela com largura calculada e celulas como Paragraph.
+
+    O reportlab NAO quebra texto dentro de uma string de celula: um texto
+    maior que a coluna faz a tabela crescer para fora da margem. Envolver
+    cada celula em Paragraph deixa o texto quebrar dentro da coluna.
+    """
+    ncols = len(rows[0])
+    ratios = COL_RATIOS.get(ncols, [1 / ncols] * ncols)
+    widths = [USABLE_W * r for r in ratios]
+
+    cell = ParagraphStyle('cell', parent=body_style, fontSize=7.6, leading=9.6,
+                          spaceAfter=0, spaceBefore=0)
+    head = ParagraphStyle('cellh', parent=cell, textColor=colors.white,
+                          fontName='Helvetica-Bold')
+    data = [[Paragraph(str(c), head if i == 0 else cell) for c in row]
+            for i, row in enumerate(rows)]
+
+    t = Table(data, colWidths=widths, repeatRows=1)
     t.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0B0E14')),
         ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
@@ -512,13 +581,19 @@ def _pdf_table(rows):
     return t
 
 
-def _pdf_image(path, max_w):
-    """Ajusta a imagem para caber na largura maxima E na altura util da pagina."""
+def _pdf_image(path, max_w_cm):
+    """Dimensiona a imagem em CENTIMETROS de saida.
+
+    Antes este codigo recebia um valor ja multiplicado por `cm` e
+    multiplicava de novo, entao 12.4cm viravam 12.4 x 28.35 = 351pt: a
+    imagem saia 3x maior que a pagina e ocupava a folha inteira sozinha.
+    Agora recebe o numero em cm e converte uma vez so.
+    """
     from reportlab.lib.utils import ImageReader
     iw, ih = ImageReader(path).getSize()
-    usable_h = A4[1] - 5.0 * cm      # margens + titulo + legenda
-    max_w_pt = max_w * cm
-    scale = min(usable_h / ih, max_w_pt / iw)
+    max_w_pt = max_w_cm * cm
+    max_h_pt = A4[1] - 4.6 * cm   # margens + titulo + legenda + folga
+    scale = min(max_h_pt / ih, max_w_pt / iw)
     return RLImage(path, width=iw * scale, height=ih * scale)
 
 

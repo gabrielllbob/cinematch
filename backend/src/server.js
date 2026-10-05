@@ -7,10 +7,12 @@ require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
+const swaggerUi = require('swagger-ui-express');
 
 const movies = require('./movies');
 const ai = require('./ai');
 const { greeting } = require('./prompts');
+const openapi = require('./openapi');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -66,7 +68,26 @@ app.get('/api/movies/search', wrap(async (req, res) => {
 }));
 
 app.get('/api/movies/:id', wrap(async (req, res) => {
-  const movie = await movies.detail(req.params.id);
+  // Sem esta validacao, um id nao numerico ia pro TMDB, que responde 404
+  // com o corpo cru — e o wrap transformava em 500, expondo a mensagem
+  // interna do TMDB. Id invalido e 404 do ponto de vista do cliente.
+  const movieId = Number(req.params.id);
+  if (!Number.isInteger(movieId) || movieId <= 0) {
+    return res.status(400).json({ error: 'id invalido', detail: 'Use um id numerico positivo do TMDB.' });
+  }
+
+  let movie;
+  try {
+    movie = await movies.detail(movieId);
+  } catch (err) {
+    // O TMDB responde 404 quando o id existe no formato mas nao no acervo.
+    // Traduzir para 404 mantem o contrato honesto.
+    if (/TMDB 404/.test(err.message)) {
+      return res.status(404).json({ error: 'filme nao encontrado' });
+    }
+    throw err;
+  }
+
   if (!movie) return res.status(404).json({ error: 'filme nao encontrado' });
   res.json(movie);
 }));
@@ -82,6 +103,29 @@ app.post('/api/chat', wrap(async (req, res) => {
 app.get('/api/chat/greeting', (req, res) => {
   res.json({ message: greeting, recommendations: [] });
 });
+
+// ---------------------------------------------------------------------------
+// Documentacao da API
+// ---------------------------------------------------------------------------
+// UI em /api-docs e o JSON em /api-docs.json (padrao do ecosystem OpenAPI).
+// Os dois ficam sem autenticacao junto com as demais rotas: nesta versao
+// nao ha login, e proteger so a documentacao sem proteger a API daria uma
+// sensacao falsa de seguranca.
+app.get('/api-docs.json', (req, res) => res.json(openapi));
+app.use(
+  '/api-docs',
+  swaggerUi.serve,
+  swaggerUi.setup(openapi, {
+    customSiteTitle: 'CineMatch API',
+    swaggerOptions: {
+      // Agrupar por tag deixa a navegacao mais curta que a ordem alfabetica.
+      docExpansion: 'none',
+      filter: true,
+      tagsSorter: 'alpha',
+      tryItOutEnabled: true,
+    },
+  }),
+);
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'rota nao encontrada' });
