@@ -32,11 +32,17 @@ function normalizeTmdb(m) {
     backdrop_path: m.backdrop_path || null,
     backdrop: m.backdrop_path ? `${BACKDROP}${m.backdrop_path}` : null,
     trailer: m.video || null,
+    // /discover e /search devolvem so `genre_ids`; /movie devolve `genres`.
+    // Preservamos os ids para o enrich() resolver os nomes depois.
+    genre_ids: m.genre_ids || null,
   };
 }
 
 async function tmdbGet(path, params = {}) {
-  const url = new URL(path, CONFIG.baseUrl);
+  // Concatenacao manual, e nao new URL(): um path com barra inicial
+  // descartaria o "/3" do base e a chamada cairia em /discover/movie (404).
+  const base = CONFIG.baseUrl.replace(/\/+$/, '');
+  const url = new URL(`${base}${path.startsWith('/') ? path : `/${path}`}`);
   url.searchParams.set('api_key', CONFIG.apiKey);
   url.searchParams.set('language', CONFIG.language);
   for (const [k, v] of Object.entries(params)) {
@@ -64,7 +70,8 @@ async function list({ genre, yearFrom, yearTo, minRating, page = 1 } = {}) {
       page,
       ...withGenres,
     });
-    return { results: data.results.map(normalizeTmdb), total: data.total_results, source: 'tmdb' };
+    const results = (await enrich(data.results.map(normalizeTmdb)));
+    return { results, total: data.total_results, source: 'tmdb' };
   }
 
   // Demo: filtros aplicados localmente.
@@ -77,6 +84,39 @@ async function list({ genre, yearFrom, yearTo, minRating, page = 1 } = {}) {
   return { results: list, total: list.length, source: 'demo' };
 }
 
+/**
+ * O /discover do TMDB nao devolve `genres` por filme (so ids). Sem isso os
+ * cards aparecem sem chips de genero. Busca o mapa genero-id -> nome uma vez
+ * e decora, em vez de pedir /movie/{id} para cada card da grade.
+ */
+let genreNameCache = { key: '', map: new Map() };
+async function genreNames() {
+  if (genreNameCache.key === CONFIG.apiKey) return genreNameCache.map;
+  try {
+    const data = await tmdbGet('/genre/movie/list');
+    const map = new Map((data.genres || []).map((g) => [g.id, g.name]));
+    genreNameCache = { key: CONFIG.apiKey, map };
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+/** Enriquece a lista com nomes de genero e diretor quando faltarem. */
+async function enrich(results) {
+  const needsGenres = results.some((m) => !m.genres?.length);
+  const map = needsGenres ? await genreNames() : new Map();
+  return results.map((m) => {
+    const out = { ...m };
+    if (!out.genres?.length && out.genre_ids?.length) {
+      out.genres = out.genre_ids.map((id) => map.get(id)).filter(Boolean);
+      delete out.genre_ids;
+    }
+    if (!out.genres) out.genres = [];
+    return out;
+  });
+}
+
 /** Busca por titulo ou ator, com debounce no cliente. */
 async function search(q) {
   const term = String(q || '').trim();
@@ -84,9 +124,9 @@ async function search(q) {
 
   if (activeSource() === 'tmdb') {
     const data = await tmdbGet('/search/multi', { query: term, include_adult: 'false' });
-    const results = data.results
-      .filter((r) => r.media_type === 'movie')
-      .map(normalizeTmdb);
+    const results = (await enrich(
+      data.results.filter((r) => r.media_type === 'movie').map(normalizeTmdb),
+    ));
     return { results, total: results.length, source: 'tmdb' };
   }
 
@@ -154,4 +194,30 @@ async function listGenres() {
   return genres;
 }
 
-module.exports = { list, search, detail, listGenres, activeSource, catalog };
+/**
+ * IDs dos filmes populares, usados para ancorar a IA no acervo certo.
+ * Com TMDB ligado busca do próprio TMDB; sem chave, cai no catalogo demo.
+ * Existe para que o grounding da IA acompanhe o catalogo que o usuario ve.
+ */
+let popularCache = { key: '', ids: [] };
+async function popularIds() {
+  if (activeSource() !== 'tmdb') return catalog.map((m) => m.id);
+  if (popularCache.key === CONFIG.apiKey) return popularCache.ids;
+
+  try {
+    const data = await tmdbGet('/movie/top_rated', { 'vote_count.gte': 500, page: 1 });
+    // Segunda pagina em paralelo: mais contexto sem custo de latencia extra.
+    const p2 = tmdbGet('/movie/popular', { page: 1 });
+    const more = await p2.catch(() => ({ results: [] }));
+    const ids = [...(data.results || []), ...(more.results || [])]
+      .map((m) => m.id)
+      .filter((id) => Number.isInteger(id));
+    popularCache = { key: CONFIG.apiKey, ids };
+    return ids;
+  } catch (err) {
+    console.warn('[grounding] nao foi possível popular do TMDB:', err.message);
+    return catalog.map((m) => m.id);
+  }
+}
+
+module.exports = { list, search, detail, listGenres, activeSource, catalog, popularIds };

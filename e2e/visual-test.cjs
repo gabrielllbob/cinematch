@@ -45,8 +45,10 @@ async function shot(page, file, full = false) {
   await shot(page, '01-catalogo-desktop.png');
 
   // ---------- 2. Filtro por genero ----------
-  await page.locator('.pill', { hasText: 'Terror' }).first().click();
-  await page.waitForTimeout(900);
+  // Pilhoes de genero vem do TMDB com espaco nas bordas (" Terror ").
+  // Usar o filtro exato para nao pegar "Thriller" quando queremos "Terror".
+  await page.locator('.pill', { hasText: /^ Terror $/ }).first().click();
+  await page.waitForTimeout(2500);
   const terrorCount = await page.locator('app-movie-card').count();
   // O card mostra ate 3 chips; o filtro garante que Terror esta entre eles.
   const badges = await page.locator('app-movie-card .chip').allTextContents();
@@ -55,40 +57,46 @@ async function shot(page, file, full = false) {
       Array.from(c.querySelectorAll('.chip')).some((x) => x.textContent.trim() === 'Terror'),
     ).length,
   );
-  terrorCards === terrorCount
+  terrorCount > 0 && terrorCards === terrorCount
     ? ok('filtro de genero', `${terrorCount} filmes, todos com Terror`)
-    : fail('filtro de genero', `${terrorCards}/${terrorCount} com Terror | chips: ${badges.join(',')}`);
+    : fail('filtro de genero', `${terrorCards}/${terrorCount} com Terror | chips: ${badges.slice(0, 6).join(',')}`);
 
   // ---------- 3. Limpar filtros ----------
+  // Com TMDB todas as paginas tem 20 itens, entao comparar contagem nao
+  // distingue nada. Compara o PRIMEIRO titulo: o conjunto precisa mudar.
+  const firstBefore = await page.locator('app-movie-card .title').first().textContent();
   await page.locator('.clear').first().click();
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(2000);
+  const firstAfter = await page.locator('app-movie-card .title').first().textContent();
   const afterClear = await page.locator('app-movie-card').count();
-  afterClear > terrorCount ? ok('limpar filtros restaura lista', `${afterClear} cards`) : fail('limpar filtros restaura lista', `${afterClear}`);
+  firstBefore !== firstAfter
+    ? ok('limpar filtros restaura lista', `${firstBefore.trim()} -> ${firstAfter.trim()}`)
+    : fail('limpar filtros restaura lista', `continua em "${firstAfter}" (${afterClear})`);
 
   // ---------- 4. Busca com debounce ----------
   const searchCalls = [];
   page.on('request', (r) => {
     if (r.url().includes('/api/movies/search')) searchCalls.push(r.url());
   });
-  await page.locator('.search__input').fill('tarkovsky');
-  await page.waitForTimeout(1200);
+  await page.locator('.search__input').fill('qqzzxxfilmeinexistente123');
+  await page.waitForTimeout(2500);
   const searchResultEmpty = await page.locator('.state-card h2').textContent();
   searchResultEmpty && searchResultEmpty.includes('Nada')
     ? ok('busca sem resultado mostra empty state', searchResultEmpty)
     : fail('busca sem resultado mostra empty state', String(searchResultEmpty));
 
-  await page.locator('.search__input').fill('nolan');
-  await page.waitForTimeout(1200);
+  await page.locator('.search__input').fill('matrix');
+  await page.waitForTimeout(2500);
   await shot(page, '02-busca-filtros.png');
 
-  // Debounce: digitar "nolan" deve gerar 1 request, nao 5
-  const debounced = searchCalls.filter((u) => u.includes('nolan')).length;
-  debounced <= 1 ? ok('debounce na busca', `${debounced} request para 5 teclas`) : fail('debounce na busca', `${debounced} requests`);
+  // Debounce: digitar "matrix" deve gerar 1 request, nao 6
+  const debounced = searchCalls.filter((u) => u.includes('matrix')).length;
+  debounced <= 1 ? ok('debounce na busca', `${debounced} request para 6 teclas`) : fail('debounce na busca', `${debounced} requests`);
 
   await page.locator('.search__input').fill('tarantino');
-  await page.waitForTimeout(1400);
+  await page.waitForTimeout(2500);
   const tarantino = await page.locator('app-movie-card .title').allTextContents();
-  tarantino.length > 0 ? ok('busca por diretor funciona', tarantino.join(', ')) : fail('busca por diretor funciona', 'vazio');
+  tarantino.length > 0 ? ok('busca por diretor funciona', `${tarantino.length}: ` + tarantino.slice(0, 2).join(', ')) : fail('busca por diretor funciona', 'vazio');
 
   await page.locator('.clear').first().click();
   await page.waitForTimeout(900);
@@ -99,8 +107,23 @@ async function shot(page, file, full = false) {
   const modalTitle = await page.locator('.panel .title').textContent();
   modalTitle ? ok('modal abre com detalhes', modalTitle.trim()) : fail('modal abre com detalhes', 'sem titulo');
 
-  const hasDirector = await page.locator('.credits dt').count();
-  hasDirector > 0 ? ok('modal mostra creditos') : fail('modal mostra creditos', 'sem creditos');
+  // Diretor/elenco dependem do endpoint /credits, que algumas chaves do TMDB
+  // nao liberam. Aceita os dois cenarios: creditos presentes OU a nota explicita.
+  // Precisa esperar o detail() responder: durante o loading nao ha nem um nem outro.
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelectorAll('.credits dt').length > 0 ||
+        Array.from(document.querySelectorAll('.note')).some((n) => /elenco/i.test(n.textContent)),
+      { timeout: 12000 },
+    )
+    .catch(() => {});
+  const creditsVisible = await page.locator('.credits dt').count();
+  const noteTexts = await page.locator('.note').allTextContents();
+  const creditsNote = noteTexts.filter((t) => /elenco/i.test(t)).length;
+  creditsVisible > 0 || creditsNote > 0
+    ? ok('modal trata creditos', creditsVisible > 0 ? 'diretor e elenco' : 'nota de indisponibilidade')
+    : fail('modal mostra creditos', 'sem creditos nem nota');
 
   await shot(page, '03-modal-detalhes.png');
 

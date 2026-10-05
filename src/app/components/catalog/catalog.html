@@ -34,19 +34,20 @@
 
     <div class="filters__body" [class.filters__body--open]="filtersOpen()">
       <ul class="genres">
-        @for (g of genres(); track g) {
-          <li>
-            <button
-              class="pill"
-              type="button"
-              [class.pill--on]="genre() === g"
-              (click)="toggleGenre(g)"
-            >
-              {{ g }}
-            </button>
-          </li>
-        }
-      </ul>
+                    @for (g of genres(); track g) {
+                      <li>
+                        <button
+                          class="pill"
+                          type="button"
+                          [attr.aria-pressed]="genre() === g"
+                          [class.pill--on]="genre() === g"
+                          (click)="toggleGenre(g)"
+                        >
+                          {{ g }}
+                        </button>
+                      </li>
+                    }
+                  </ul>
 
       <div class="fields">
         <label class="field">

@@ -12,12 +12,21 @@
 const { buildSystemPrompt } = require('./prompts');
 const { recommend } = require('./localEngine');
 const { catalog } = require('./data/catalog');
+const movies = require('./movies');
 
 const CONFIG = {
   provider: (process.env.AI_PROVIDER || 'none').toLowerCase(),
   gemini: { key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL || 'gemini-2.0-flash' },
   openai: { key: process.env.OPENAI_API_KEY, model: process.env.OPENAI_MODEL || 'gpt-4o-mini' },
   anthropic: { key: process.env.ANTHROPIC_API_KEY, model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5' },
+  openrouter: {
+    key: process.env.OPENROUTER_API_KEY,
+    model: process.env.OPENROUTER_MODEL || 'anthropic/claude-sonnet-4.5',
+    baseUrl: process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
+    // OpenRouter recomenda identificar a app para aparecer no ranking.
+    referer: process.env.OPENROUTER_SITE_URL || 'http://localhost:4200',
+    title: process.env.OPENROUTER_APP_NAME || 'CineMatch',
+  },
 };
 
 /** O provedor esta configurado com credencial? */
@@ -29,6 +38,8 @@ function aiAvailable() {
       return Boolean(CONFIG.openai.key);
     case 'anthropic':
       return Boolean(CONFIG.anthropic.key);
+    case 'openrouter':
+      return Boolean(CONFIG.openrouter.key);
     default:
       return false;
   }
@@ -49,10 +60,13 @@ function parseJson(text) {
   }
 }
 
-/** Descarta ids que nao existem no catalogo e trunca a lista em 4. */
-function sanitize(payload) {
+/**
+ * Descarta ids que nao existem no acervo ancorado e trunca a lista em 4.
+ * O acervo vem do grounding da propria chamada, entao acompanha o catalogo real.
+ */
+function sanitize(payload, ground) {
   if (!payload || typeof payload.message !== 'string') return null;
-  const known = new Set(catalog.map((m) => m.id));
+  const known = new Set(ground.map((m) => m.id));
   const recs = Array.isArray(payload.recommendations)
     ? payload.recommendations
         .filter((r) => r && known.has(Number(r.movieId)))
@@ -139,6 +153,75 @@ async function callAnthropic(messages) {
 }
 
 /**
+ * OpenRouter e OpenAI-compativel, entao reaproveita o formato de structured
+ * output. Modelo vem de OPENROUTER_MODEL (formato "vendor/modelo", como em
+ * https://openrouter.ai/anthropic/claude-sonnet-4.5).
+ */
+async function callOpenRouter(messages) {
+  const { key, model, baseUrl, referer, title } = CONFIG.openrouter;
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${key}`,
+      'HTTP-Referer': referer,
+      'X-Title': title,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: messages.system },
+        ...messages.history.map((m) => ({
+          role: m.role === 'bot' ? 'assistant' : 'user',
+          content: m.content,
+        })),
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.85,
+      max_tokens: 900,
+    }),
+  });
+  if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const data = await res.json();
+  return data?.choices?.[0]?.message?.content || '';
+}
+
+/**
+ * Monta a lista de filmes que a IA pode recomendar.
+ * Com TMDB ligado, busca do acervo real (top rated + popular) para que o
+ * grounding acompanhe o catalogo visivel. Sem chave, usa o catalogo demo.
+ * Cacheia por 30 min: montar isso custa 2 chamadas ao TMDB.
+ */
+let groundingCache = { at: 0, movies: null };
+
+async function groundingMovies() {
+  if (groundingCache.movies && Date.now() - groundingCache.at < 30 * 60 * 1000) {
+    return groundingCache.movies;
+  }
+
+  if (movies.activeSource() !== 'tmdb') {
+    groundingCache = { at: Date.now(), movies: catalog };
+    return catalog;
+  }
+
+  const ids = await movies.popularIds();
+  const fetched = await Promise.all(
+    ids.slice(0, 120).map((id) =>
+      movies
+        .detail(id)
+        .then((m) => m)
+        .catch(() => null),
+    ),
+  );
+
+  const valid = fetched.filter(Boolean);
+  // Se o TMDB falhar, nunca deixar a IA sem grounding: volta pro demo.
+  const result = valid.length > 0 ? valid : catalog;
+  groundingCache = { at: Date.now(), movies: result };
+  return result;
+}
+
+/**
  * Ponto de entrada do chat.
  * @param {string} message
  * @param {Array<{role:'user'|'bot', content:string}>} history
@@ -161,8 +244,9 @@ async function chat(message, history = []) {
   }
 
   try {
+    const ground = await groundingMovies();
     const messages = {
-      system: buildSystemPrompt(catalog),
+      system: buildSystemPrompt(ground),
       history: [...safeHistory, { role: 'user', content: trimmed }],
     };
 
@@ -177,11 +261,14 @@ async function chat(message, history = []) {
       case 'anthropic':
         raw = await callAnthropic(messages);
         break;
+      case 'openrouter':
+        raw = await callOpenRouter(messages);
+        break;
       default:
         raw = '';
     }
 
-    const parsed = sanitize(parseJson(raw));
+    const parsed = sanitize(parseJson(raw), ground);
     if (!parsed) throw new Error('Resposta da IA fora do contrato esperado');
 
     return { ...parsed, provider: CONFIG.provider };

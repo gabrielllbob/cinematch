@@ -72,6 +72,13 @@
             @if (state() === 'loading') {
               <p class="note">Carregando detalhes…</p>
             }
+            @if (state() === 'success' && !d.director && !d.cast.length) {
+              <!-- Algumas chaves do TMDB nao retornam o endpoint /credits.
+                   Melhor esconder do que mostrar um bloco vazio. -->
+              <p class="note">
+                Diretor e elenco nao disponiveis para este titulo.
+              </p>
+            }
 
             <div class="trailer">
               @if (showTrailer()) {
