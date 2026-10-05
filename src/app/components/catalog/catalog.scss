@@ -213,49 +213,48 @@
   color: var(--cm-text);
 }
 
-/* ---- Paginacao ---- */
-.pager {
+/* ---- Feed infinito ---- */
+/* O sentinela e invisivel: existe so para o IntersectionObserver detectar
+   que o usuario se aproximou do fim da lista. */
+.sentinel {
+  height: 1px;
+  width: 100%;
+}
+
+.feed-more {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--cm-s4);
-  margin-top: var(--cm-s6);
-  padding-top: var(--cm-s5);
-  border-top: 1px solid var(--cm-border);
-}
-
-.pager__btn {
-  background: var(--cm-surface-2);
-  border: 1px solid var(--cm-border);
-  color: var(--cm-text);
-  padding: 10px 18px;
-  border-radius: var(--cm-r-md);
-  font-size: 14px;
-  font-weight: 600;
-  transition: var(--cm-transition);
-  white-space: nowrap;
-}
-
-.pager__btn:hover:not(:disabled) {
-  border-color: var(--cm-accent);
-  color: var(--cm-accent);
-}
-
-.pager__btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.pager__info {
-  font-size: 14px;
+  gap: var(--cm-s3);
+  padding: var(--cm-s5) 0 var(--cm-s6);
   color: var(--cm-text-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  font-size: 14px;
 }
 
-.pager__info strong {
-  color: var(--cm-text);
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--cm-border);
+  border-top-color: var(--cm-accent);
+  border-radius: 50%;
+  animation: cm-spin 0.7s linear infinite;
 }
+
+@keyframes cm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+    border-top-color: var(--cm-accent);
+    opacity: 0.7;
+  }
+}
+
+
 
 .field__range {
   width: 100%;

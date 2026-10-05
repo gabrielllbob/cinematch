@@ -115,12 +115,14 @@
   <p class="count">
     @if (isLoading()) {
       Carregando…
+    } @else if (isSearching()) {
+      {{ results().length }}
+      {{ results().length === 1 ? 'resultado' : 'resultados' }} para
+      <strong>“{{ query() }}”</strong>
     } @else if (total() > 0) {
+      Mostrando <strong>{{ results().length }}</strong> de
       <strong>{{ total().toLocaleString('pt-BR') }}</strong>
       {{ total() === 1 ? 'filme' : 'filmes' }}
-      @if (totalPages() > 1) {
-        · página {{ page() }} de {{ totalPages().toLocaleString('pt-BR') }}
-      }
     }
   </p>
 
@@ -139,7 +141,7 @@
         <span class="state-card__icon" aria-hidden="true">⚠</span>
         <h2>Deu ruim por aqui</h2>
         <p>{{ errorMessage() }}</p>
-        <button class="state-card__cta" type="button" (click)="reload()">Tentar novamente</button>
+        <button class="state-card__cta" type="button" (click)="resetFeed()">Tentar novamente</button>
       </div>
     } @else if (!hasResults()) {
       <div class="state-card">
@@ -163,33 +165,16 @@
     }
   </main>
 
-  <!-- Paginacao -->
-  @if (totalPages() > 1 && !query()) {
-    <nav class="pager" aria-label="Paginação dos filmes">
-      <button
-        class="pager__btn"
-        type="button"
-        (click)="prevPage()"
-        [disabled]="!canPrev() || isLoading()"
-        aria-label="Página anterior"
-      >
-        ← Anterior
-      </button>
+  <!-- Sentinela do feed infinito: o IntersectionObserver observa este elemento -->
+  @if (hasResults() && !isSearching()) {
+    <div #sentinel class="sentinel" aria-hidden="true"></div>
 
-      <span class="pager__info">
-        Página <strong>{{ page() }}</strong> de {{ totalPages().toLocaleString('pt-BR') }}
-      </span>
-
-      <button
-        class="pager__btn"
-        type="button"
-        (click)="nextPage()"
-        [disabled]="!canNext() || isLoading()"
-        aria-label="Próxima página"
-      >
-        Próxima →
-      </button>
-    </nav>
+    @if (loadingMore()) {
+      <div class="feed-more" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        Carregando mais filmes…
+      </div>
+    }
   }
 
   <!-- FAB do chat -->

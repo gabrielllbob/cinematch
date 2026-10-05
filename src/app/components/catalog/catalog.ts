@@ -1,6 +1,14 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  OnDestroy,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subject, debounceTime, distinctUntilChanged, switchMap, of, catchError } from 'rxjs';
+import { Subject, debounceTime, distinctUntilChanged } from 'rxjs';
 import { LoadState, Movie, MovieFilters, SortOption } from '../../models';
 import { MovieService } from '../../services/movie.service';
 import { ChatService } from '../../services/chat.service';
@@ -9,6 +17,8 @@ import { MovieDetailModalComponent } from '../movie-detail-modal/movie-detail-mo
 import { ChatbotComponent } from '../chatbot/chatbot';
 
 const DEBOUNCE_MS = 320;
+/** Margem antecipada para carregar a proxima pagina antes do fim da tela. */
+const LOAD_MARGIN_PX = '600px';
 
 @Component({
   selector: 'app-catalog',
@@ -22,7 +32,7 @@ const DEBOUNCE_MS = 320;
   templateUrl: './catalog.html',
   styleUrl: './catalog.scss',
 })
-export class CatalogComponent {
+export class CatalogComponent implements OnDestroy {
   private readonly movies = inject(MovieService);
   readonly chat = inject(ChatService);
 
@@ -33,21 +43,13 @@ export class CatalogComponent {
   readonly yearFrom = signal<number | null>(null);
   readonly yearTo = signal<number | null>(null);
   readonly minRating = signal<number | null>(null);
-
-  // Paginacao e ordenacao
-  readonly page = signal(1);
   readonly sort = signal('popular');
-  readonly totalPages = signal(1);
-  readonly total = signal(0);
   readonly sorts = signal<SortOption[]>([
     { key: 'popular', label: 'Popularidade' },
     { key: 'rating', label: 'Nota' },
     { key: 'newest', label: 'Ano (mais novo primeiro)' },
     { key: 'oldest', label: 'Ano (mais antigo primeiro)' },
   ]);
-
-  readonly canPrev = computed(() => this.page() > 1);
-  readonly canNext = computed(() => this.page() < this.totalPages());
 
   readonly results = signal<Movie[]>([]);
   readonly state = signal<LoadState>('idle');
@@ -57,8 +59,20 @@ export class CatalogComponent {
   readonly selected = signal<Movie | null>(null);
   readonly chatOpen = signal(false);
 
+  readonly total = signal(0);
+  /** Carregando uma pagina adicional (acrescenta ao feed, nao reseta). */
+  readonly loadingMore = signal(false);
+
+  /** Feed infinito: qual pagina buscar e se ainda ha acervo. */
+  private nextPage = 1;
+  private exhausted = false;
+  private busy = false;
+  /** Descarta respostas obsoletas: rolar rapido pode misturar paginas. */
+  private requestId = 0;
+
   private readonly search$ = new Subject<string>();
-  private lastQuery = '';
+  private readonly sentinel = viewChild<ElementRef<HTMLDivElement>>('sentinel');
+  private observer: IntersectionObserver | null = null;
 
   readonly activeFilterCount = computed(
     () =>
@@ -69,35 +83,62 @@ export class CatalogComponent {
 
   readonly hasResults = computed(() => this.results().length > 0);
   readonly isLoading = computed(() => this.state() === 'loading');
+  /** Busca textual ativa: sem feed infinito, o resultado cabe numa tela. */
+  readonly isSearching = computed(() => this.query().trim().length > 0);
 
   constructor() {
     // Busca com debounce: cada tecla nao vira uma requisicao.
     this.search$
-      .pipe(
-        debounceTime(DEBOUNCE_MS),
-        distinctUntilChanged(),
-        switchMap((q) => (q ? this.movies.search(q) : of({ results: [], total: 0, source: '' }))),
-      )
-      .subscribe({
-        next: (res) => {
-          // Resultado da busca tem precedencia enquanto o usuario digita.
-          if (this.query().trim()) {
-            this.results.set(res.results);
-            this.state.set('success');
-          }
-        },
-        error: () => {
-          if (this.query().trim()) {
-            this.results.set([]);
-            this.state.set('error');
-            this.errorMessage.set('Nao consegui buscar agora.');
-          }
-        },
+      .pipe(debounceTime(DEBOUNCE_MS), distinctUntilChanged())
+      .subscribe((q) => {
+        if (q.trim()) this.fetchSearch(q.trim());
+        else this.resetFeed();
       });
 
     this.loadGenres();
     this.loadSorts();
-    this.reload();
+    this.resetFeed();
+
+    // O sentinela so entra no DOM depois que os primeiros cards chegam da
+    // API, entao nao basta um afterNextRender: esperamos o elemento existir.
+    void this.watchForSentinel();
+  }
+
+  /**
+   * Liga o IntersectionObserver no sentinela. Chamado de novo a cada carga,
+   * porque o template recria o elemento quando o estado muda.
+   */
+  private observeSentinel(): void {
+    const el = this.sentinel()?.nativeElement;
+    if (!el) return;
+    this.observer?.disconnect();
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) this.loadMore();
+      },
+      { rootMargin: LOAD_MARGIN_PX },
+    );
+    this.observer.observe(el);
+  }
+
+  /**
+   * O sentinela so existe no DOM depois que hasResults() vira true, o que
+   * acontece uma renderizacao APOS a chamada da API. afterNextRender roda
+   * cedo demais. Aqui esperamos o elemento aparecer de fato.
+   */
+  private async watchForSentinel(tries = 40): Promise<void> {
+    for (let i = 0; i < tries; i++) {
+      const el = this.sentinel()?.nativeElement;
+      if (el) {
+        this.observeSentinel();
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.observer?.disconnect();
   }
 
   loadSorts(): void {
@@ -119,135 +160,135 @@ export class CatalogComponent {
     });
   }
 
-  /** Recarrega a lista aplicando todos os filtros ativos. */
-  reload(): void {
-    const term = this.query().trim();
+  /** Reinicia o feed e busca a primeira pagina. */
+  resetFeed(): void {
+    this.nextPage = 1;
+    this.exhausted = false;
+    this.busy = false;
+    this.loadingMore.set(false);
+    this.state.set('loading');
+    this.fetchPage(1, true);
+  }
 
-    if (term) {
-      // Ha texto: a busca por titulo/ator tem precedencia sobre os filtros.
-      this.movies.search(term).subscribe({
-        next: (res) => {
-          this.results.set(res.results);
-          this.state.set('success');
-        },
-        error: () => {
-          this.results.set([]);
-          this.state.set('error');
-          this.errorMessage.set('Nao consegui carregar o catalogo. O backend ta rodando?');
-        },
-      });
-      return;
-    }
-
-    const filters: MovieFilters = {
+  private currentFilters(page: number): MovieFilters {
+    return {
       genre: this.genre(),
       yearFrom: this.yearFrom(),
       yearTo: this.yearTo(),
       minRating: this.minRating(),
-      page: this.page(),
+      page,
       sort: this.sort(),
     };
+  }
 
-    this.state.set('loading');
-    this.movies.list(filters).subscribe({
+  /**
+   * Busca uma pagina. `replace` troca a lista; sem ele, anexa (feed).
+   * O requestId descarta respostas de requisicoes antigas, senao rolar
+   * rapido poderia misturar paginas fora de ordem.
+   */
+  private fetchPage(page: number, replace: boolean): void {
+    const id = ++this.requestId;
+    this.busy = true;
+
+    this.movies.list(this.currentFilters(page)).subscribe({
       next: (res) => {
-        this.results.set(res.results);
-        // Busca em texto nao tem paginacao: a resposta traz so results/total/source.
-        // Guarding evita totalPages/NaN na barra de paginacao.
-        this.totalPages.set(res.totalPages ?? 1);
-        this.total.set(res.total ?? res.results.length);
-        // Se o filtro reduziu o acervo, a pagina atual pode ter ficado fora
-        // do intervalo: volta para a ultima pagina valida.
-        if (res.page && res.page !== this.page()) {
-          this.page.set(res.page);
-          return;
+        if (id !== this.requestId) return;
+        if (replace) {
+          this.results.set(res.results);
+          this.state.set('success');
+        } else {
+          // O TMDB pode repetir um id entre paginas: o ranking de
+          // popularidade muda enquanto a gente pagina, e o mesmo filme acaba
+          // cabendo em duas. Deduplica antes de anexar, senao o card aparece
+          // duas vezes no feed.
+          const known = new Set(this.results().map((m) => m.id));
+          const fresh = res.results.filter((m) => !known.has(m.id));
+          this.results.update((prev) => [...prev, ...fresh]);
         }
-        this.state.set('success');
+        this.total.set(res.total ?? res.results.length);
+        this.nextPage = page + 1;
+        // O TMDB corta em 500 paginas; alem disso nao ha o que buscar.
+        const maxPages = res.totalPages ?? 1;
+        this.exhausted = res.results.length === 0 || page >= maxPages;
+        this.busy = false;
+        this.loadingMore.set(false);
+        // Anexar re-renderiza o grid; o sentinela pode ser recriado, entao o
+        // observer precisa apontar para o elemento novo (ou para na pagina 2).
+        if (!replace) void this.watchForSentinel();
       },
       error: () => {
-        this.results.set([]);
-        this.state.set('error');
-        this.errorMessage.set('Nao consegui carregar o catalogo. O backend ta rodando em :3000?');
+        if (id !== this.requestId) return;
+        this.busy = false;
+        this.loadingMore.set(false);
+        if (replace) {
+          this.results.set([]);
+          this.state.set('error');
+          this.errorMessage.set('Nao consegui carregar o catalogo. O backend ta rodando em :3000?');
+        } else {
+          this.exhausted = true; // erro pontual nao deve travar o scroll
+        }
       },
     });
   }
 
-  /** Vai para uma pagina especifica. */
-  goToPage(target: number): void {
-    const next = Math.min(Math.max(1, target), this.totalPages());
-    if (next === this.page()) return;
-    this.page.set(next);
-    this.reload();
-    this.scrollToTop();
+  /** Chamado pelo sentinela quando ele entra na viewport. */
+  loadMore(): void {
+    if (this.busy || this.exhausted || this.isSearching()) return;
+    if (this.state() !== 'success') return;
+    this.busy = true;
+    this.loadingMore.set(true);
+    this.fetchPage(this.nextPage, false);
   }
 
-  nextPage(): void {
-    if (this.canNext()) this.goToPage(this.page() + 1);
-  }
-
-  prevPage(): void {
-    if (this.canPrev()) this.goToPage(this.page() - 1);
-  }
-
-  /** Trocar a ordenacao reinicia na pagina 1: os indices mudam totalmente. */
-  setSort(value: string): void {
-    if (value === this.sort()) return;
-    this.sort.set(value);
-    this.page.set(1);
-    this.reload();
-    this.scrollToTop();
-  }
-
-  /** Ao filtrar, sempre voltar para o inicio — nao faz sentido ver a pagina 7
-   * de um filtro novo que talvez nem tenha 7 paginas. */
-  private resetToFirstPage(): void {
-    if (this.page() === 1) {
-      this.reload();
-      return;
-    }
-    this.page.set(1);
-    this.reload();
-    this.scrollToTop();
-  }
-
-  private scrollToTop(): void {
-    queueMicrotask(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  private fetchSearch(term: string): void {
+    const id = ++this.requestId;
+    this.exhausted = true; // busca textual nao pagina
+    this.state.set('loading');
+    this.movies.search(term).subscribe({
+      next: (res) => {
+        if (id !== this.requestId) return;
+        this.results.set(res.results);
+        this.total.set(res.total ?? res.results.length);
+        this.state.set('success');
+      },
+      error: () => {
+        if (id !== this.requestId) return;
+        this.results.set([]);
+        this.state.set('error');
+        this.errorMessage.set('Nao consegui buscar agora. Tente de novo.');
+      },
+    });
   }
 
   onQueryChange(value: string): void {
     this.query.set(value);
-    this.lastQuery = value.trim();
     this.search$.next(value);
-
-    // Busca em texto nao usa paginacao: o resultado cabe numa tela só.
-    this.page.set(1);
-    // Texto limpo volta para o catalogo filtrado.
-    if (!value.trim()) {
-      this.state.set('loading');
-      this.reload();
-    } else {
-      this.state.set('loading');
-    }
   }
 
   toggleGenre(g: string): void {
     this.genre.update((cur) => (cur === g ? null : g));
-    this.resetToFirstPage();
+    this.resetFeed();
   }
 
   setYearFrom(value: string): void {
     this.yearFrom.set(value ? Number(value) : null);
-    this.resetToFirstPage();
+    this.resetFeed();
   }
 
   setYearTo(value: string): void {
     this.yearTo.set(value ? Number(value) : null);
-    this.resetToFirstPage();
+    this.resetFeed();
   }
 
   setMinRating(value: string): void {
     this.minRating.set(value ? Number(value) : null);
-    this.resetToFirstPage();
+    this.resetFeed();
+  }
+
+  setSort(value: string): void {
+    if (value === this.sort()) return;
+    this.sort.set(value);
+    this.resetFeed();
   }
 
   clearFilters(): void {
@@ -256,9 +297,7 @@ export class CatalogComponent {
     this.yearTo.set(null);
     this.minRating.set(null);
     this.query.set('');
-    this.page.set(1);
-    this.reload();
-    this.scrollToTop();
+    this.resetFeed();
   }
 
   openDetails(movie: Movie): void {

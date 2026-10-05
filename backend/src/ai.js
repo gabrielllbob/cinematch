@@ -12,6 +12,7 @@
 const { buildSystemPrompt } = require('./prompts');
 const { recommend } = require('./localEngine');
 const { catalog } = require('./data/catalog');
+const { runQuery } = require('./catalogQuery');
 const movies = require('./movies');
 
 const CONFIG = {
@@ -77,11 +78,15 @@ function parseJson(text) {
   if (!candidates.length && src.includes('{')) candidates.push(src);
 
   // Do mais especifico ao mais amplo; o primeiro que parsear vence.
+  // O segundo argumento permite aceitar objetos que nao tem "message"
+  // (o planejador devolve {genres, text, decadeFrom...}).
   for (const c of candidates) {
     try {
       const parsed = JSON.parse(c.trim());
-      if (parsed && typeof parsed === 'object' && typeof parsed.message === 'string') {
-        return parsed;
+      if (parsed && typeof parsed === 'object') {
+        const hasMessage = typeof parsed.message === 'string';
+        const hasPlan = Array.isArray(parsed.genres) || 'decadeFrom' in parsed || 'text' in parsed;
+        if (hasMessage || hasPlan) return parsed;
       }
     } catch {
       /* tenta o proximo */
@@ -109,7 +114,7 @@ function sanitize(payload, ground) {
   return { message: payload.message.trim().slice(0, 1200), recommendations: recs };
 }
 
-async function callGemini(messages) {
+async function callGemini(messages, maxTokens = 2000) {
   const { key, model } = CONFIG.gemini;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
   const res = await fetch(url, {
@@ -124,7 +129,7 @@ async function callGemini(messages) {
       generationConfig: {
         responseMimeType: 'application/json',
         temperature: 0.85,
-        maxOutputTokens: 1024,
+        maxOutputTokens: maxTokens,
       },
     }),
   });
@@ -133,7 +138,7 @@ async function callGemini(messages) {
   return data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
 }
 
-async function callOpenAI(messages) {
+async function callOpenAI(messages, maxTokens = 2000) {
   const { key, model } = CONFIG.openai;
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -150,7 +155,7 @@ async function callOpenAI(messages) {
       response_format: { type: 'json_object' },
       temperature: 0.85,
       // Mesmo motivo do OpenRouter: reserve espaco para o raciocinio do modelo.
-      max_tokens: 2000,
+      max_tokens: maxTokens,
     }),
   });
   if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -158,7 +163,7 @@ async function callOpenAI(messages) {
   return data?.choices?.[0]?.message?.content || '';
 }
 
-async function callAnthropic(messages) {
+async function callAnthropic(messages, maxTokens = 2000) {
   const { key, model } = CONFIG.anthropic;
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -170,7 +175,7 @@ async function callAnthropic(messages) {
     body: JSON.stringify({
       model,
       system: messages.system,
-      max_tokens: 900,
+      max_tokens: maxTokens,
       temperature: 0.85,
       messages: messages.history.map((m) => ({
         role: m.role === 'bot' ? 'assistant' : 'user',
@@ -188,7 +193,7 @@ async function callAnthropic(messages) {
  * output. Modelo vem de OPENROUTER_MODEL (formato "vendor/modelo", como em
  * https://openrouter.ai/anthropic/claude-sonnet-4.5).
  */
-async function callOpenRouter(messages) {
+async function callOpenRouter(messages, maxTokens = 2000) {
   const { key, model, baseUrl, referer, title } = CONFIG.openrouter;
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
@@ -212,7 +217,7 @@ async function callOpenRouter(messages) {
       // >= 1200: modelos com reasoning (GLM, Claude, DeepSeek) gastam tokens
       // com raciocinio antes de emitir o JSON. Com teto menor a resposta chega
       // truncada em finish_reason=length e content=null.
-      max_tokens: 2000,
+      max_tokens: maxTokens,
     }),
   });
   if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -259,6 +264,67 @@ async function groundingMovies() {
 }
 
 /**
+ * Etapa 1: a IA traduz a mensagem do usuario em uma CONSULTA de catalogo.
+ * Chamada curta e barata — so precisa extrair filtros, nao redigir nada.
+ */
+const PLANNER_SYSTEM = `Voce converte o pedido de um usuario em filtros de busca de filmes.
+
+Responda SOMENTE com este objeto JSON, sem nenhuma explicacao antes ou depois:
+{"genres":[],"person":"","text":"","language":"","decadeFrom":null,"decadeTo":null,"minRating":null,"maxRuntime":null,"sort":"popular"}
+
+Regras dos campos:
+- genres: generos em portugues. "assustador"/"medo" -> Terror. "pra chorar"/"emocionante" -> Drama. "leve"/"divertido" -> Comedia. Escolha no maximo 3.
+- person: NOME PROPRIO de diretor, ator ou roteirista, quando o usuario citar uma pessoa. "algo do Kubrick" -> "Stanley Kubrick". "com a Charlize Theron" -> "Charlize Theron". Senao string vazia.
+- text: titulo, franchise ou tema central, quando NAO for nome de pessoa. Senao string vazia.
+- language: codigo ISO 639-1 quando o usuario citar pais/origem. "brasileiro" -> "pt". "japones" -> "ja". "coreano" -> "ko". Senao vazio.
+- decadeFrom / decadeTo: anos, quando o usuario citar epoca. "dos anos 90" -> 1990 e 1999.
+- minRating: nota minima 0-10, quando o usuario pedir "nota alta".
+- maxRuntime: em minutos, quando o usuario citar limite de tempo.
+- sort: "popular" por padrao, "rating" quando o usuario pedir por nota.
+
+Nao escreva raciocinio. Devolva o JSON imediatamente.`;
+
+async function planQuery(trimmed) {
+  const messages = {
+    system: PLANNER_SYSTEM,
+    history: [{ role: 'user', content: trimmed }],
+  };
+  // >= 1200: modelos com reasoning (GLM, Claude) gastam tokens pensando antes
+  // do JSON. Com teto menor a resposta sai truncada em prosa, sem JSON nenhum.
+  const raw = await callProvider(messages, { maxTokens: 1600 });
+  const plan = parseJson(raw);
+  if (!plan) throw new Error('planejador fora do contrato');
+
+  return {
+    genres: Array.isArray(plan.genres) ? plan.genres.filter(Boolean).slice(0, 3) : [],
+    person: typeof plan.person === 'string' ? plan.person.slice(0, 60) : '',
+    text: typeof plan.text === 'string' ? plan.text.slice(0, 80) : '',
+    language: typeof plan.language === 'string' && /^[a-z]{2}$/.test(plan.language) ? plan.language : '',
+    decadeFrom: Number.isFinite(plan.decadeFrom) ? plan.decadeFrom : null,
+    decadeTo: Number.isFinite(plan.decadeTo) ? plan.decadeTo : null,
+    minRating: Number.isFinite(plan.minRating) ? plan.minRating : null,
+    maxRuntime: Number.isFinite(plan.maxRuntime) ? plan.maxRuntime : null,
+    sort: plan.sort === 'rating' ? 'rating' : 'popular',
+  };
+}
+
+/** Despacha para o provedor configurado. */
+async function callProvider(messages, { maxTokens = 2000 } = {}) {
+  switch (CONFIG.provider) {
+    case 'gemini':
+      return callGemini(messages, maxTokens);
+    case 'openai':
+      return callOpenAI(messages, maxTokens);
+    case 'anthropic':
+      return callAnthropic(messages, maxTokens);
+    case 'openrouter':
+      return callOpenRouter(messages, maxTokens);
+    default:
+      return '';
+  }
+}
+
+/**
  * Ponto de entrada do chat.
  * @param {string} message
  * @param {Array<{role:'user'|'bot', content:string}>} history
@@ -281,34 +347,24 @@ async function chat(message, history = []) {
   }
 
   try {
-    const ground = await groundingMovies();
+    // Etapa 1: entender o pedido -> consulta de catalogo.
+    const plan = await planQuery(trimmed);
+
+    // Etapa 2: consultar o catalogo REAL (20 mil filmes), nao uma lista fixa.
+    const candidates = await runQuery({ ...plan, limit: 40 });
+    const ground = candidates.length > 0 ? candidates : await groundingMovies();
+
+    // Etapa 3: a IA escolhe entre os candidatos e escreve a resposta.
     const messages = {
       system: buildSystemPrompt(ground),
       history: [...safeHistory, { role: 'user', content: trimmed }],
     };
 
-    let raw;
-    switch (CONFIG.provider) {
-      case 'gemini':
-        raw = await callGemini(messages);
-        break;
-      case 'openai':
-        raw = await callOpenAI(messages);
-        break;
-      case 'anthropic':
-        raw = await callAnthropic(messages);
-        break;
-      case 'openrouter':
-        raw = await callOpenRouter(messages);
-        break;
-      default:
-        raw = '';
-    }
-
+    const raw = await callProvider(messages);
     const parsed = sanitize(parseJson(raw), ground);
     if (!parsed) throw new Error('Resposta da IA fora do contrato esperado');
 
-    return { ...parsed, provider: CONFIG.provider };
+    return { ...parsed, provider: CONFIG.provider, candidates: ground.length };
   } catch (err) {
     // Degradacao graceful: a IA cai, o curador local assume.
     console.warn(`[chat] ${CONFIG.provider} falhou (${err.message}); usando motor local.`);

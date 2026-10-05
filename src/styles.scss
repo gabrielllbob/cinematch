@@ -51,11 +51,13 @@
   box-sizing: border-box;
 }
 
+/* min-height, nao height: com height:100% a pagina nao cresce alem da
+   viewport e o scroll do feed infinito trava. */
 html,
 body {
   margin: 0;
   padding: 0;
-  height: 100%;
+  min-height: 100%;
 }
 
 body {
@@ -65,6 +67,12 @@ body {
   font-size: 15px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+}
+
+/* O host do Angular e inline por padrao, o que impede a arvore de ganhar
+   altura: o documento nao cresce alem da viewport e o scroll trava. */
+app-root {
+  display: block;
 }
 
 button {

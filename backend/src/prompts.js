@@ -70,17 +70,18 @@ const greeting =
 
 /** Monts the system prompt with the catalog injected for grounding. */
 function buildSystemPrompt(catalog) {
-  // Filmes do TMDB nao trazem `tags`/`energy` (sao do catalogo demo). O prompt
-  // so precisa de metadados que o TMDB realmente devolve.
+  // Candidatos vindos do catalogo real tem genres/votes/overview; o catalogo
+  // demo tem genres mas nao votes. Tudo opcional, com guardas.
   const list = catalog
     .map((m) => {
       const genres = Array.isArray(m.genres) ? m.genres : [];
       const year = m.year ?? '?';
       const rating = m.rating ?? '?';
       const runtime = m.runtime ?? '?';
-      const director = m.director || 'desconhecido';
+      const votes = m.votes ? ` | ${m.votes} votos` : '';
+      const overview = m.overview ? ` | ${String(m.overview).slice(0, 150)}` : '';
       return `- id=${m.id} | ${m.title} (${year}) | ${genres.join(', ') || 'sem gênero'} | ` +
-        `nota ${rating} | ${runtime}min | ${director}`;
+        `nota ${rating}${votes} | ${runtime}min${overview}`;
     })
     .join('\n');
 
