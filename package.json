@@ -6,7 +6,9 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "build:glow-fixture": "esbuild src/glow-cursor/glow-cursor.js --bundle --format=iife --global-name=__glow --outfile=e2e/_glow-cursor.iife.js",
+    "test:e2e": "node e2e/visual-test.cjs"
   },
   "private": true,
   "packageManager": "npm@11.19.0",
@@ -17,6 +19,7 @@
     "@angular/forms": "^22.2.0",
     "@angular/platform-browser": "^22.2.0",
     "@angular/router": "^22.2.0",
+    "ogl": "^1.0.11",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },

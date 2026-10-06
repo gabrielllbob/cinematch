@@ -49,3 +49,7 @@ Thumbs.db
 
 # Preview/cache de documentos
 docs/cache/
+
+# Fixture gerada por `npm run build:glow-fixture` (esbuild).
+# Recriavel a partir de src/glow-cursor/glow-cursor.js.
+e2e/_glow-cursor.iife.js

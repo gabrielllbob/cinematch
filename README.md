@@ -24,6 +24,59 @@ as chaves, ativa os dois serviços reais sem tocar em código.
 - Cada card abre o modal de detalhes
 - 2 a 4 filmes por interação, sempre justificados para o seu momento
 
+**Interface**
+- Feed infinito: os filmes chegam conforme você rola, sem botão de "próxima página"
+- Ordenações: popularidade, nota, ano mais novo e ano mais antigo
+- Trilha luminosa que segue o ponteiro na barra superior (GlowCursor)
+
+---
+
+## GlowCursor (JavaScript puro)
+
+O efeito de trilha luminosa do topo veio do componente **GlowCursor** do
+[React Bits](https://reactbits.dev), convertido de React para **JavaScript puro** em
+`src/glow-cursor/glow-cursor.js` — sem React, sem JSX, sem dependência de framework.
+
+| React | JavaScript puro |
+|---|---|
+| `useRef` | variáveis do closure |
+| `useEffect(() => {...}, [dpr])` | `createGlowCursor()` / `destroy()` |
+| `propsRef.current = {...}` | `setConfig({...})` a qualquer momento |
+| `children` (ReactNode) | o conteúdo que já existe no container |
+
+A lógica, os shaders GLSL e o comportamento são idênticos ao original. O que mudou foi
+só a forma de ligar e desligar.
+
+**Uso direto:**
+
+```js
+import { createGlowCursor } from './glow-cursor/glow-cursor';
+
+const cursor = createGlowCursor(document.querySelector('#palco'), {
+  color: '#22d3ee',
+  secondaryColor: '#f5a524',
+  trailLength: 26,
+});
+
+cursor.setConfig({ trailWidth: 12 }); // atualiza ao vivo
+cursor.destroy();                      // remove listeners e libera a GPU
+```
+
+**No Angular**, use a diretiva `appGlowCursor` — ela cria o efeito, repassa todas as
+opções e chama `destroy()` sozinha:
+
+```html
+<header class="topbar" appGlowCursor color="#22d3ee" [trailLength]="26">
+```
+
+A diretiva **não liga o efeito** em dois casos, de propósito:
+
+- **dispositivo sem ponteiro** (`hover: hover` falso) — em toque não existe cursor a seguir;
+- **`prefers-reduced-motion`** — critério de acessibilidade (WCAG 2.3.3).
+
+O canvas fica com `pointer-events: none` e o conteúdo do palco recebe `z-index: 1`, então
+marca, busca e botões continuam clicáveis e legíveis por cima da trilha.
+
 ---
 
 ## Requisitos

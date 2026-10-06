@@ -153,3 +153,32 @@ select {
   white-space: nowrap;
   border: 0;
 }
+
+/* ---- GlowCursor (src/glow-cursor) ---------------------------------------
+   A lib injeta a classe .glow-cursor no elemento hospedeiro em tempo de
+   execucao, entao estas regras precisam ser globais: o encapsulamento do
+   Angular nao alcanca uma classe que nao existe no template.
+
+   O canvas fica em `position: absolute` cobrindo o palco, sem capturar
+   eventos (`pointer-events: none`), para o conteudo abaixo continuar
+   clicavel. O `z-index: 1` do conteudo garante que marca e busca fiquem
+   por cima da trilha, nao sob ela. */
+.glow-cursor {
+  position: relative;
+  overflow: hidden;
+}
+
+.glow-cursor__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+
+.glow-cursor > *:not(.glow-cursor__canvas) {
+  position: relative;
+  z-index: 1;
+}
