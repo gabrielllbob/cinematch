@@ -1,23 +1,27 @@
 <div class="page" [class.page--chat-open]="chat.open()">
-  <!-- O topbar e o "palco" do GlowCursor: a trilha luminosa segue o
-       ponteiro sobre a marca e a busca. As cores sao os tokens do projeto
-       (accent ciano -> primary ambar), entao o efeito le como parte do
-       design e nao como um enfeite colado. -->
-  <header
-    class="topbar"
+  <!-- Camada de tela cheia do GlowCursor: a trilha segue o ponteiro por
+       TODA a pagina, nao so sobre a barra do topo. Precisa ser o primeiro
+       filho e ficar atras do conteudo (ver .glow-cursor--fullscreen).
+       As cores sao os tokens do projeto (accent ciano -> primary ambar). -->
+  <div
+    class="glow-layer"
     appGlowCursor
-    color="#22d3ee"
-    secondaryColor="#f5a524"
-    [trailLength]="26"
-    [trailWidth]="7"
-    [followSpeed]="0.22"
-    [glowIntensity]="2.1"
-    [glowSpread]="2.6"
-    [hotspot]="0.9"
-    [brightness]="2.1"
-    [idleTimeout]="1600"
-    [fadeDuration]="1400"
-  >
+    [fullscreen]="true"
+    color="#ff0000"
+    secondaryColor="#3e00ff"
+    [trailLength]="9"
+    [trailWidth]="2"
+    [followSpeed]="0.33"
+    [glowIntensity]="2"
+    [glowSpread]="3"
+    [hotspot]="1"
+    [brightness]="2.5"
+    [idleTimeout]="2000"
+    [fadeDuration]="2500"
+    aria-hidden="true"
+  ></div>
+
+  <header class="topbar">
     <div class="brand">
       <span class="brand__mark" aria-hidden="true">▣</span>
       <h1 class="brand__name">CineMatch</h1>

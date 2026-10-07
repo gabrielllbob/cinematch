@@ -50,6 +50,12 @@ export interface GlowCursorConfig {
    * memoria; util apenas para testes automatizados.
    */
   preserveDrawingBuffer?: boolean;
+  /**
+   * Onde escutar o ponteiro. Padrao: o proprio container. Para um efeito de
+   * tela cheia passe `window` — o container fica `pointer-events: none` e
+   * portanto nunca recebe pointermove.
+   */
+  listenTarget?: EventTarget | null;
 }
 
 export interface GlowCursorInstance {
@@ -61,6 +67,10 @@ export interface GlowCursorInstance {
   canvas: HTMLCanvasElement;
   /** Conta pixels com alfa acima do limiar (diagnostico/teste). */
   countLitPixels(threshold?: number): number;
+  /** Soma dos canais de alfa — medida de energia que nao satura. */
+  totalAlpha(): number;
+  /** Estado interno (posicao, fade, erros de GL) para diagnostico. */
+  debug(): Record<string, unknown>;
   readonly config: Required<GlowCursorConfig>;
 }
 

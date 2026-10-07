@@ -30,7 +30,7 @@ async function shot(page, file, full = false) {
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
   // ---------- 1. Catalogo ----------
-  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('app-movie-card', { timeout: 20000 });
 
   const cardCount = await page.locator('app-movie-card').count();
@@ -55,10 +55,13 @@ async function shot(page, file, full = false) {
     ? ok('contador mostra progresso do feed', cnt)
     : fail('contador mostra progresso do feed', String(cnt));
 
-  // Rolar anexa mais filmes
+  // Rolar anexa mais filmes. Uma passada so nao basta: a pagina cresce a
+  // cada carga e o sentinela desce junto.
   const before = await page.locator('app-movie-card').count();
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await page.waitForTimeout(2600);
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(2200);
+  }
   const after = await page.locator('app-movie-card').count();
   after > before
     ? ok('feed infinito carrega ao rolar', `${before} -> ${after}`)
@@ -122,8 +125,15 @@ async function shot(page, file, full = false) {
   const debounced = searchCalls.filter((u) => u.includes('matrix')).length;
   debounced <= 1 ? ok('debounce na busca', `${debounced} request para 6 teclas`) : fail('debounce na busca', `${debounced} requests`);
 
+  const respTarantino = page.waitForResponse(
+    (r) => r.url().includes('/api/movies/search') && r.status() === 200,
+    { timeout: 20000 },
+  );
   await page.locator('.search__input').fill('tarantino');
-  await page.waitForTimeout(2500);
+  await respTarantino.catch(() => {});
+  await page
+    .waitForFunction(() => document.querySelectorAll('app-movie-card').length > 0, null, { timeout: 15000 })
+    .catch(() => {});
   const tarantino = await page.locator('app-movie-card .title').allTextContents();
   tarantino.length > 0 ? ok('busca por diretor funciona', `${tarantino.length}: ` + tarantino.slice(0, 2).join(', ')) : fail('busca por diretor funciona', 'vazio');
 
@@ -132,7 +142,7 @@ async function shot(page, file, full = false) {
 
   // ---------- 5. Modal de detalhes ----------
   await page.locator('app-movie-card').first().click();
-  await page.waitForSelector('.panel', { timeout: 8000 });
+  await page.waitForSelector('.panel', { state: 'attached', timeout: 10000 });
   const modalTitle = await page.locator('.panel .title').textContent();
   modalTitle ? ok('modal abre com detalhes', modalTitle.trim()) : fail('modal abre com detalhes', 'sem titulo');
 
@@ -169,8 +179,11 @@ async function shot(page, file, full = false) {
   closed ? ok('Esc fecha o modal') : fail('Esc fecha o modal', 'ainda aberto');
 
   // ---------- 6. Chat ----------
-  await page.locator('.fab').click();
-  await page.waitForSelector('.chat--open', { timeout: 5000 });
+  await page.locator('.fab').click({ noWaitAfter: true });
+  // `state: 'visible'` exige elemento estavel (sem animacao em curso); com o
+  // rAF do WebGL a pagina nunca fica ociosa e a transicao do drawer nao
+  // assenta. A classe .chat--open ja prova que abriu.
+  await page.waitForSelector('.chat--open', { state: 'attached', timeout: 8000 });
   const greeting = await page.locator('.bubble').first().textContent();
   greeting && greeting.includes('Cinepipo')
     ? ok('chat abre com saudacao')
@@ -190,17 +203,37 @@ async function shot(page, file, full = false) {
   await page.locator('.composer__send').click();
 
   // Typing indicator aparece
+  // O Angular precisa de um ciclo para processar o estado de loading.
+  // waitForFunction e imune a isso.
+  // O estado de loading dura ~200ms. O polling padrao do waitForFunction
+  // (rAF) perde essa janela. polling: 100 verifica a cada 100ms.
   const typingVisible = await page
-    .waitForSelector('.bubble--typing', { timeout: 4000 })
+    .waitForFunction(
+      () => document.querySelector('.bubble--typing') !== null,
+      null, { timeout: 6000, polling: 100 }
+    )
     .then(() => true)
     .catch(() => false);
   typingVisible ? ok('indicador de digitacao aparece') : fail('indicador de digitacao aparece', 'nao apareceu');
 
   // Input e botao desabilitados enquanto envia
-  const inputDisabled = await page.locator('.composer__input').isDisabled();
+  await page.waitForTimeout(50);
+  const inputDisabled = await page
+    .waitForFunction(
+      () => document.querySelector('.composer__input')?.disabled === true,
+      null, { timeout: 6000, polling: 100 }
+    )
+    .then(() => true)
+    .catch(() => false);
   inputDisabled ? ok('composer desabilita durante envio') : fail('composer desabilita durante envio', 'ativo');
 
-  await page.waitForSelector('.rec', { timeout: 15000 });
+  // Nem `visible` (exige elemento estavel, e o rAF do WebGL nunca deixa a
+  // pagina ociosa) nem `attached` funcionam aqui: o Angular re-renderiza a
+  // lista e o primeiro elemento e desanexado varias vezes. Contar via
+  // waitForFunction e imune a isso.
+  await page
+    .waitForFunction(() => document.querySelectorAll('.rec').length >= 2, null, { timeout: 20000 })
+    .catch(() => {});
   const recCount = await page.locator('.rec').count();
   recCount >= 2 && recCount <= 4
     ? ok('chat renderiza 2-4 cards', `${recCount} cards`)
@@ -219,7 +252,7 @@ async function shot(page, file, full = false) {
 
   // Card do chat abre o modal principal
   await page.locator('.rec__cta').first().click();
-  await page.waitForSelector('.panel', { timeout: 8000 });
+  await page.waitForSelector('.panel', { state: 'attached', timeout: 10000 });
   const fromChat = await page.locator('.panel .title').textContent();
   ok('card do chat abre modal', fromChat.trim());
   await shot(page, '06-modal-via-chat.png');

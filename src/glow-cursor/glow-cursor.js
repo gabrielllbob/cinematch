@@ -152,6 +152,14 @@ const DEFAULTS = {
   blendMode: 'screen',
   maxDevicePixelRatio: 1.5,
   enabled: true,
+  /**
+   * Onde escutar o ponteiro. Por padrao o proprio container — certo quando
+   * ele ja cobre a area de interesse. Para um efeito de TELA CHEIA o
+   * container precisa ser `pointer-events: none` (senao bloqueia os cliques
+   * da pagina), e um elemento sem eventos nunca recebe pointermove: passe
+   * `window` para seguir o ponteiro sem roubar cliques.
+   */
+  listenTarget: null,
   // Manter o buffer de desenho apos o compositing. Custa memoria e so serve
   // para LER os pixels (testes automatizados, captura de imagem). Em
   // producao fica false.
@@ -265,10 +273,17 @@ export function createGlowCursor(container, options = {}) {
   };
 
   const updatePointer = (event) => {
-    const rect = container.getBoundingClientRect();
-    const x = clamp(event.clientX - rect.left, 0, rect.width);
+    // Em modo tela cheia o container coincide com a viewport: usar o
+    // clientX/clientY direto evita uma leitura de layout (getBoundingClientRect)
+    // a cada movimento do mouse, que causaria reflow constante.
+    const rect = usaContainer ? container.getBoundingClientRect() : null;
+    const x = rect
+      ? clamp(event.clientX - rect.left, 0, rect.width)
+      : clamp(event.clientX, 0, width);
     // O eixo Y e invertido: o GL tem origem embaixo, o ponteiro em cima.
-    const y = clamp(rect.height - (event.clientY - rect.top), 0, rect.height);
+    const y = rect
+      ? clamp(rect.height - (event.clientY - rect.top), 0, rect.height)
+      : clamp(height - event.clientY, 0, height);
     if (!initialized) initializeTrail(x, y);
     target.x = x;
     target.y = y;
@@ -332,11 +347,23 @@ export function createGlowCursor(container, options = {}) {
     if (!destroyed) raf = requestAnimationFrame(render);
   };
 
+  // Sem listenTarget o comportamento e o original: o container escuta.
+  // Com ele, o container pode ser uma camada inerte e outro elemento
+  // (tipicamente window) alimenta a posicao.
+  const listenTarget = config.listenTarget || container;
+  const usaContainer = listenTarget === container;
+
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(container);
-  container.addEventListener('pointermove', updatePointer);
-  container.addEventListener('pointerenter', updatePointer);
-  container.addEventListener('pointerleave', onPointerLeave);
+  listenTarget.addEventListener('pointermove', updatePointer);
+  listenTarget.addEventListener('pointerenter', updatePointer);
+  if (usaContainer) {
+    // Só faz sentido "sair" quando o alvo e o container: window nunca
+    // dispara pointerleave, e o idle cuida do resto.
+    listenTarget.addEventListener('pointerleave', onPointerLeave);
+  } else {
+    listenTarget.addEventListener('pointerleave', onPointerLeave);
+  }
   resize();
   raf = requestAnimationFrame(render);
 
@@ -349,9 +376,9 @@ export function createGlowCursor(container, options = {}) {
     destroyed = true;
     cancelAnimationFrame(raf);
     resizeObserver.disconnect();
-    container.removeEventListener('pointermove', updatePointer);
-    container.removeEventListener('pointerenter', updatePointer);
-    container.removeEventListener('pointerleave', onPointerLeave);
+    listenTarget.removeEventListener('pointermove', updatePointer);
+    listenTarget.removeEventListener('pointerenter', updatePointer);
+    listenTarget.removeEventListener('pointerleave', onPointerLeave);
     mesh.geometry.remove();
     program.remove();
     canvas.remove();
@@ -374,11 +401,50 @@ export function createGlowCursor(container, options = {}) {
     return n;
   };
 
+  /**
+   * Soma dos canais de alfa (energia total do efeito). countLitPixels
+   * satura — o halo fraco fica acima do limiar por muito tempo — entao o
+   * decaimento do fade so aparece de verdade nesta medida.
+   */
+  const totalAlpha = () => {
+    const px = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+    gl.readPixels(
+      0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight,
+      gl.RGBA, gl.UNSIGNED_BYTE, px,
+    );
+    let soma = 0;
+    for (let i = 3; i < px.length; i += 4) soma += px[i];
+    return soma;
+  };
+
+  /**
+   * Estado interno para diagnostico. Sem isto, "nao desenha" e
+   * indistinguivel entre nao receber ponteiro, fade zerado, loop de
+   * animacao morto ou contexto WebGL perdido.
+   */
+  const debug = () => ({
+    initialized,
+    fade,
+    pointerInside,
+    head: { x: Math.round(head.x), y: Math.round(head.y) },
+    target: { x: Math.round(target.x), y: Math.round(target.y) },
+    width,
+    height,
+    uPointCount: program.uniforms.uPointCount.value,
+    uFade: program.uniforms.uFade.value,
+    glError: gl.getError(),
+    contextLost: gl.isContextLost ? gl.isContextLost() : null,
+    usaContainer,
+    listenTarget: usaContainer ? 'container' : 'externo',
+  });
+
   return {
     setConfig,
     destroy,
     canvas,
     countLitPixels,
+    totalAlpha,
+    debug,
     get config() { return config; },
   };
 }

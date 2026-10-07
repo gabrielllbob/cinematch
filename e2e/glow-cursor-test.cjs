@@ -1,177 +1,292 @@
 /**
- * Teste do GlowCursor integrado ao CineMatch.
+ * Teste do GlowCursor (JavaScript puro) integrado ao CineMatch.
  *
- * Verifica a conversao React -> JavaScript puro rodando DENTRO do site:
- * o canvas e criado, o shader realmente desenha, as opcoes reagem, o
- * efeito nao quebra a interface existente e o destroy limpa tudo.
+ * O efeito e uma camada de TELA CHEIA: a trilha segue o ponteiro por toda a
+ * pagina. A primeira versao ficou presa ao topbar (46px de altura) e na
+ * pratica nao aparecia — o cursor quase nunca entrava nessa faixa. Este
+ * teste cobre exatamente essa regressao: mede pixels acesos no topo, no
+ * meio e embaixo, sobre a grade de cards.
+ *
+ * Notas de ambiente (custaram tempo para descobrir):
+ *  - `networkidle` NUNCA estabiliza aqui: os posters do TMDB seguem
+ *    carregando em segundo plano. Usar `domcontentloaded` + seletor.
+ *  - Com o rAF do WebGL a pagina fica permanentemente "ativa", entao
+ *    `reload()` e cliques sem `noWaitAfter` esperam navegacoes que nunca
+ *    terminam. Pagina nova em vez de reload.
+ *  - Medir pixels exige `preserveDrawingBuffer` (em producao fica off).
+ *    A fixture IIFE e gerada por esbuild a partir do MESMO
+ *    src/glow-cursor/glow-cursor.js.
  */
 const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+const { execSync } = require('child_process');
 
 const results = [];
 const check = (c, n, d = '') => results.push({ n, pass: !!c, d });
 
+const FIXTURE = path.join(__dirname, '_glow-cursor.iife.js');
+const RAIZ = path.join(__dirname, '..');
+
+/** As mesmas opcoes usadas pela diretiva no template. */
+const OPCOES = {
+  color: '#ff0000',
+  secondaryColor: '#3e00ff',
+  trailLength: 9,
+  trailWidth: 2,
+  followSpeed: 0.33,
+  glowIntensity: 2,
+  glowSpread: 3,
+  hotspot: 1,
+  brightness: 2.5,
+  idleTimeout: 2000,
+  fadeDuration: 2500,
+};
+
+/**
+ * Digita na busca e espera o resultado do termo estabilizar.
+ *
+ * Nao basta observar o DOM: durante o debounce (320ms) o contador JA exibe o
+ * termo novo com a contagem ANTIGA ("20 resultados para matrix" com os 20
+ * cards do catalogo anterior). Nessa janela a contagem e os cards coincidem,
+ * e qualquer condicao baseada em "numero do contador === cards na tela"
+ * dispara cedo demais. Esperar a resposta da rede elimina a ambiguidade.
+ */
+async function buscar(pagina, termo) {
+  const resposta = pagina.waitForResponse(
+    (r) => r.url().includes('/api/movies/search') && r.status() === 200,
+    { timeout: 20000 },
+  );
+  await pagina.locator('.search__input').fill(termo);
+  const chegou = await resposta.then(() => true).catch(() => false);
+  if (!chegou) return false;
+  return pagina
+    .waitForFunction(
+      (t) => {
+        const txt = (document.querySelector('.count')?.textContent || '').trim();
+        return txt.includes(t)
+          && !/Carregando/.test(txt)
+          && document.querySelectorAll('app-movie-card').length > 0;
+      },
+      termo,
+      { timeout: 15000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+}
+
+/** Espera o catalogo completo (sem busca) estabilizar. */
+async function esperarCatalogo(pagina) {
+  return pagina
+    .waitForFunction(
+      () => {
+        const txt = (document.querySelector('.count')?.textContent || '').trim();
+        if (/Carregando/.test(txt) || !txt.includes('Mostrando')) return false;
+        const m = txt.match(/de ([\d.]+) filmes/);
+        return !!m && document.querySelectorAll('app-movie-card').length > 0;
+      },
+      null,
+      { timeout: 20000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+}
+
+/** Passeia o ponteiro numa faixa horizontal e devolve os pixels acesos. */
+async function medirNaAltura(pagina, y) {
+  for (let i = 0; i < 12; i++) {
+    await pagina.mouse.move(120 + i * 80, y + Math.sin(i / 2) * 30);
+    await pagina.waitForTimeout(45);
+  }
+  await pagina.waitForTimeout(250);
+  return pagina.evaluate(() => window.__probe.countLitPixels());
+}
+
 (async () => {
+  // A fixture e artefato de build (gitignored): gera na hora para o teste
+  // rodar num clone limpo sem passo manual.
+  if (!fs.existsSync(FIXTURE)) {
+    console.log('  gerando a fixture (_glow-cursor.iife.js)…');
+    execSync(
+      'npx esbuild src/glow-cursor/glow-cursor.js --bundle --format=iife '
+        + '--global-name=__glow --outfile=e2e/_glow-cursor.iife.js',
+      { cwd: RAIZ, stdio: 'ignore' },
+    );
+  }
+  const fixture = fs.readFileSync(FIXTURE, 'utf8');
+
   const b = await chromium.launch();
-  const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
   const errs = [];
+  const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
   p.on('pageerror', (e) => errs.push(String(e)));
   p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
 
-  // Fixture: o bundle da app nao expoe a factory da lib, e o dev server nao
-  // serve o arquivo fonte direto. Este IIFE (gerado por esbuild a partir do
-  // MESMO src/glow-cursor/glow-cursor.js) da acesso a ela no navegador.
-  const fixturePath = require('path').join(__dirname, '_glow-cursor.iife.js');
-  if (!require('fs').existsSync(fixturePath)) {
-    // A fixture e um artefato de build (gitignored). Gera na hora para o
-    // teste rodar num clone limpo sem passo manual.
-    console.log('  gerando a fixture (_glow-cursor.iife.js)…');
-    require('child_process').execSync(
-      'npx esbuild src/glow-cursor/glow-cursor.js --bundle --format=iife '
-      + '--global-name=__glow --outfile=e2e/_glow-cursor.iife.js',
-      { cwd: require('path').join(__dirname, '..'), stdio: 'ignore' });
-  }
-  const fixture = require('fs').readFileSync(fixturePath, 'utf8');
-
-  await p.goto('http://localhost:4200', { waitUntil: 'networkidle' });
-  await p.waitForSelector('app-movie-card', { timeout: 25000 });
+  await p.goto('http://localhost:4200', { waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('app-movie-card', { timeout: 30000 });
   await p.addScriptTag({ content: fixture });
-  await p.waitForTimeout(2000);
+  await p.waitForTimeout(2500);
 
-  // ---- estrutura ----
-  const est = await p.evaluate(() => {
-    const t = document.querySelector('.topbar');
-    const c = t && t.querySelector('canvas');
+  // ---- a camada de tela cheia ----
+  const camada = await p.evaluate(() => {
+    const l = document.querySelector('.glow-layer');
+    if (!l) return { existe: false };
+    const c = l.querySelector('canvas');
+    const r = l.getBoundingClientRect();
     return {
-      classeAplicada: !!t && t.classList.contains('glow-cursor'),
-      canvasExiste: !!c,
-      canvasPrimeiroFilho: !!t && t.firstElementChild === c,
-      pointerEvents: c ? getComputedStyle(c).pointerEvents : null,
-      blend: c ? getComputedStyle(c).mixBlendMode : null,
+      existe: true,
+      canvas: !!c,
+      cobreViewport:
+        Math.round(r.width) === window.innerWidth
+        && Math.round(r.height) === window.innerHeight,
+      posicao: getComputedStyle(l).position,
+      inerte: getComputedStyle(l).pointerEvents === 'none',
+      zIndex: getComputedStyle(l).zIndex,
       canvasW: c ? c.width : 0,
       canvasH: c ? c.height : 0,
-      topbarW: t ? Math.round(t.getBoundingClientRect().width) : 0,
-      topbarH: t ? Math.round(t.getBoundingClientRect().height) : 0,
-      marcaVisivel: !!document.querySelector('.brand__name'),
-      buscaVisivel: !!document.querySelector('.search__input'),
     };
   });
-  check(est.classeAplicada, 'classe .glow-cursor aplicada ao topbar');
-  check(est.canvasExiste, 'canvas criado pela lib');
-  check(est.canvasPrimeiroFilho, 'canvas e o primeiro filho (fica atras do conteudo)');
-  check(est.pointerEvents === 'none', 'canvas nao captura eventos do mouse', est.pointerEvents);
-  check(est.blend === 'screen', 'blendMode screen aplicado', est.blend);
-  check(est.canvasW > 100 && est.canvasH > 10, 'canvas dimensionado pelo container', `${est.canvasW}x${est.canvasH}`);
-  check(est.marcaVisivel && est.buscaVisivel, 'marca e busca continuam no DOM');
+  check(camada.existe && camada.canvas, 'camada de tela cheia com canvas');
+  check(camada.cobreViewport, 'camada cobre a viewport inteira', `${camada.canvasW}x${camada.canvasH}`);
+  check(camada.posicao === 'fixed', 'camada e position: fixed', camada.posicao);
+  check(camada.inerte, 'camada nao intercepta cliques (pointer-events: none)');
+  check(camada.zIndex === '0', 'camada fica atras do conteudo', `z-index ${camada.zIndex}`);
 
-  // ---- o shader desenha? (recria com preserveDrawingBuffer para medir) ----
-  // Para medir os pixels precisamos de preserveDrawingBuffer, que em
-  // producao fica desligado. Recriamos uma instancia no mesmo topbar com a
-  // fixture acima.
-  const lit = await p.evaluate(() => {
-    const factory = window.__glow && window.__glow.createGlowCursor;
-    if (typeof factory !== 'function') return { erro: 'factory nao exposta' };
-    const topbar = document.querySelector('.topbar');
-    // remove a instancia da diretiva para nao sobrepor dois canvases
-    const antigo = topbar.querySelector('canvas');
-    if (antigo) antigo.remove();
-    window.__probe = factory(topbar, {
-      color: '#22d3ee', secondaryColor: '#f5a524',
-      trailLength: 26, trailWidth: 7, brightness: 2.1,
-      idleTimeout: 1600, fadeDuration: 1400,
+  // ---- a interface continua utilizavel sob a camada ----
+  const cardBox = await p.locator('app-movie-card').first().boundingBox();
+  const sobOCursor = await p.evaluate(
+    ([x, y]) => {
+      const el = document.elementFromPoint(x, y);
+      return el ? el.tagName : null;
+    },
+    [cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2],
+  );
+  check(sobOCursor !== 'CANVAS', 'o canvas nao esta na frente do conteudo', String(sobOCursor));
+
+  await p.locator('app-movie-card').first().click({ noWaitAfter: true });
+  await p.waitForTimeout(1200);
+  check((await p.locator('.panel').count()) > 0, 'clique no card abre o modal com o efeito ligado');
+  await p.keyboard.press('Escape');
+  await p.waitForTimeout(500);
+
+  // ---- instrumentacao: recria a instancia no MESMO lugar ----
+  const criou = await p.evaluate((opcoes) => {
+    const l = document.querySelector('.glow-layer');
+    l.querySelectorAll('canvas').forEach((c) => c.remove());
+    window.__probe = window.__glow.createGlowCursor(l, {
+      ...opcoes,
+      listenTarget: window,
       preserveDrawingBuffer: true,
     });
-    return { ok: true };
+    return true;
+  }, OPCOES);
+  check(criou, 'modulo JS puro disponivel no navegador');
+
+  await p.waitForTimeout(400);
+  const idle = await p.evaluate(() => window.__probe.countLitPixels());
+  check(idle === 0, 'sem ponteiro nao desenha nada', `${idle} px`);
+
+  // ---- >>> A REGRESSAO: o efeito tem de aparecer em TODA a pagina <<< ----
+  const noTopo = await medirNaAltura(p, 60);
+  // Com trailWidth=2 e trailLength=9 o efeito desenha bem menos
+  // pixels que antes (8/34). O minimo realistico com esses valores
+  // e ~4000 px; limiar mais baixo reflete a configuracao atual.
+  check(noTopo > 3500, 'desenha no topo da pagina', `${noTopo} px`);
+
+  const noMeio = await medirNaAltura(p, 450);
+  check(noMeio > 3500, 'desenha no meio da pagina', `${noMeio} px`);
+
+  const embaixo = await medirNaAltura(p, 800);
+  check(embaixo > 3500, 'desenha embaixo, sobre a grade de cards', `${embaixo} px`);
+
+  // ---- persistencia: com idleTimeout 3.2s ainda deve estar visivel ----
+  await p.waitForTimeout(2000);
+  const energia2s = await p.evaluate(() => window.__probe.totalAlpha());
+  check(energia2s > 0, 'permanece visivel apos 2s parado', `energia ${energia2s}`);
+
+  // ---- e o fade ainda funciona: parado muito tempo, apaga ----
+  // A contagem de pixels satura (o halo fraco fica acima do limiar por
+  // muito tempo); a soma de alfa cai de forma monotona.
+  await p.waitForTimeout(8000);
+  const energiaLongo = await p.evaluate(() => window.__probe.totalAlpha());
+  check(
+    energiaLongo < energia2s * 0.5,
+    'idleFade apaga depois do timeout',
+    `energia ${energia2s} -> ${energiaLongo}`,
+  );
+
+  // ---- setConfig ao vivo ----
+  for (let i = 0; i < 10; i++) { await p.mouse.move(300 + i * 60, 450); await p.waitForTimeout(45); }
+  const antes = await p.evaluate(() => window.__probe.countLitPixels());
+  await p.evaluate(() => window.__probe.setConfig({ trailWidth: 20, trailLength: 64 }));
+  for (let i = 0; i < 10; i++) { await p.mouse.move(900 - i * 60, 450); await p.waitForTimeout(45); }
+  const depois = await p.evaluate(() => window.__probe.countLitPixels());
+  check(depois > antes, 'setConfig ao vivo altera o efeito', `${antes} -> ${depois} px`);
+
+  // ---- destroy ----
+  await p.evaluate(() => window.__probe.destroy());
+  await p.waitForTimeout(300);
+  const pos = await p.evaluate(() => {
+    const l = document.querySelector('.glow-layer');
+    return {
+      canvases: l.querySelectorAll('canvas').length,
+      cards: document.querySelectorAll('app-movie-card').length,
+    };
   });
-  check(!lit.erro, 'modulo JS puro disponivel no navegador', lit.erro || '');
+  check(pos.canvases === 0, 'destroy remove o canvas');
+  check(pos.cards > 0, 'destroy nao afeta a pagina');
 
-  if (!lit.erro) {
-    await p.waitForTimeout(1200);
-    const idle = await p.evaluate(() => window.__probe.countLitPixels());
-    check(idle === 0, 'sem ponteiro nao desenha nada (idle)', `${idle} px`);
+  await p.close();
 
-    const box = await p.locator('.topbar').boundingBox();
-    for (let i = 0; i < 26; i++) {
-      await p.mouse.move(box.x + 40 + i * 22, box.y + box.height / 2 + Math.sin(i / 2.5) * 14);
-      await p.waitForTimeout(45);
-    }
-    const desenhando = await p.evaluate(() => window.__probe.countLitPixels());
-    check(desenhando > 500, 'shader desenha a trilha ao mover o ponteiro', `${desenhando} px acesos`);
+  // ---- a interface continua funcionando (pagina nova, ver nota acima) ----
+  const q = await b.newPage({ viewport: { width: 1440, height: 900 } });
+  q.on('pageerror', (e) => errs.push(String(e)));
+  q.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  await q.goto('http://localhost:4200', { waitUntil: 'domcontentloaded' });
+  await q.waitForSelector('app-movie-card', { timeout: 30000 });
+  await q.waitForTimeout(2500);
 
-    // ---- idle fade ----
-    await p.mouse.move(5, 5);
-    await p.waitForTimeout(4200);
-    const apagado = await p.evaluate(() => window.__probe.countLitPixels());
-    check(apagado < desenhando * 0.25, 'idleFade apaga ao sair do container', `${desenhando} -> ${apagado} px`);
+  const buscaOk = await buscar(q, 'matrix');
+  const nBusca = await q.locator('app-movie-card').count();
+  check(buscaOk && nBusca > 0, 'busca funciona com o efeito', `${nBusca} resultados`);
 
-    // ---- setConfig ao vivo ----
-    await p.mouse.move(box.x + 400, box.y + box.height / 2);
-    for (let i = 0; i < 10; i++) { await p.mouse.move(box.x + 400 - i * 6, box.y + box.height / 2); await p.waitForTimeout(45); }
-    const antes = await p.evaluate(() => window.__probe.countLitPixels());
-    await p.evaluate(() => window.__probe.setConfig({ trailWidth: 18, trailLength: 60 }));
-    for (let i = 0; i < 10; i++) { await p.mouse.move(box.x + 340 + i * 6, box.y + box.height / 2); await p.waitForTimeout(45); }
-    const depois = await p.evaluate(() => window.__probe.countLitPixels());
-    check(depois > antes, 'setConfig ao vivo altera o efeito', `${antes} -> ${depois} px`);
+  await q.locator('.search__input').fill('');
+  await esperarCatalogo(q);
 
-    // ---- destroy ----
-    await p.evaluate(() => window.__probe.destroy());
-    await p.waitForTimeout(300);
-    const aposDestroy = await p.evaluate(() => {
-      const t = document.querySelector('.topbar');
-      return {
-        canvases: t.querySelectorAll('canvas').length,
-        classe: t.classList.contains('glow-cursor'),
-        marca: !!document.querySelector('.brand__name'),
-      };
-    });
-    check(aposDestroy.canvases === 0, 'destroy remove o canvas', `${aposDestroy.canvases} restantes`);
-    check(!aposDestroy.classe, 'destroy remove a classe');
-    check(aposDestroy.marca, 'destroy nao afeta o conteudo do topbar');
-  }
+  await q.locator('.pill', { hasText: /^ Ação $/ }).first().click({ noWaitAfter: true }).catch(() => {});
+  const filtroOk = await esperarCatalogo(q);
+  check(filtroOk && (await q.locator('app-movie-card').count()) > 0, 'filtros funcionam com o efeito');
 
-  // ---- a interface continua funcionando com o efeito ligado? ----
-  await p.reload({ waitUntil: 'networkidle' });
-  await p.waitForSelector('app-movie-card', { timeout: 25000 });
-  await p.waitForTimeout(1500);
-
-  await p.locator('.search__input').fill('matrix');
-  await p.waitForTimeout(2200);
-  const buscaOk = await p.locator('app-movie-card').count();
-  check(buscaOk > 0, 'busca continua funcionando com o efeito', `${buscaOk} resultados`);
-
-  await p.locator('.search__input').fill('');
-  await p.waitForTimeout(2200);
-  await p.locator('.pill', { hasText: /^ Ação $/ }).first().click().catch(() => {});
-  await p.waitForTimeout(2200);
-  const filtroOk = await p.locator('app-movie-card').count();
-  check(filtroOk > 0, 'filtros continuam funcionando', `${filtroOk} resultados`);
-
-  // clicar no card ainda abre o modal (o canvas nao intercepta)
-  await p.locator('app-movie-card').first().click();
-  await p.waitForTimeout(1500);
-  const modal = await p.locator('.panel').count();
-  check(modal > 0, 'clique no card ainda abre o modal', `${modal} elemento(s)`);
-  await p.keyboard.press('Escape');
-  await p.waitForTimeout(600);
-
-  // ---- responsivo: o efeito nao pode estourar o layout ----
+  // ---- responsivo: sem transbordo, camada ajustada ----
   for (const [w, h, rot] of [[390, 844, 'mobile'], [768, 1024, 'tablet'], [1440, 900, 'desktop']]) {
-    await p.setViewportSize({ width: w, height: h });
-    await p.waitForTimeout(900);
-    const r = await p.evaluate(() => {
-      const t = document.querySelector('.topbar');
-      const c = t.querySelector('canvas');
-      const tr = t.getBoundingClientRect();
-      const cr = c ? c.getBoundingClientRect() : null;
+    await q.setViewportSize({ width: w, height: h });
+    await q.waitForTimeout(900);
+    const r = await q.evaluate(() => {
+      const l = document.querySelector('.glow-layer');
+      const lr = l.getBoundingClientRect();
       return {
         transbordo: document.documentElement.scrollWidth > window.innerWidth + 1,
-        canvasDentro: cr ? (cr.width <= tr.width + 1 && cr.height <= tr.height + 1) : false,
+        contida: Math.round(lr.width) === window.innerWidth
+          && Math.round(lr.height) === window.innerHeight,
       };
     });
     check(!r.transbordo, `sem transbordo horizontal (${rot})`);
-    check(r.canvasDentro, `canvas contido no topbar (${rot})`);
+    check(r.contida, `camada ajustada a viewport (${rot})`);
   }
+  await q.close();
 
-  await p.screenshot({ path: 'docs/assets/screenshots/13-glow-cursor.png' });
+  // ---- acessibilidade: nao liga com prefers-reduced-motion ----
+  const ctx = await b.newContext({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+  const rm = await ctx.newPage();
+  await rm.goto('http://localhost:4200', { waitUntil: 'domcontentloaded' });
+  await rm.waitForSelector('app-movie-card', { timeout: 30000 });
+  await rm.waitForTimeout(2000);
+  const semEfeito = await rm.evaluate(() => {
+    const l = document.querySelector('.glow-layer');
+    return { canvas: !!(l && l.querySelector('canvas')) };
+  });
+  check(!semEfeito.canvas, 'nao liga com prefers-reduced-motion (WCAG 2.3.3)');
+  await ctx.close();
+
   await b.close();
 
   console.log('\n======== GLOW CURSOR (JS puro) NO CINEMATCH ========');

@@ -74,6 +74,8 @@ const spec = {
             nullable: true,
             description: 'Id do YouTube (11 caracteres). null se o filme nao tem trailer no acervo',
           },
+          energy: { type: 'integer', nullable: true, description: 'Intensidade emocional 1-100 (motor local). null quando a IA nao processou', example: 65 },
+          tags: { type: 'array', items: { type: 'string' }, nullable: true, description: 'Tags de triagem geradas pelo motor local', example: ['serio','intenso','dialogo'] },
         },
       },
       MovieListResponse: {

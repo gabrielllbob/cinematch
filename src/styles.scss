@@ -182,3 +182,17 @@ select {
   position: relative;
   z-index: 1;
 }
+
+/* ---- Camada de tela cheia -----------------------------------------------
+   O efeito cobrindo a pagina inteira, e nao so o topbar (46px de altura):
+   ali o cursor quase nunca entrava. A camada e `position: fixed` cobrindo a
+   viewport, atras de todo o conteudo e INERTE a cliques — quem alimenta a
+   posicao do ponteiro e a window (opcao listenTarget). Sem
+   `pointer-events: none` a camada bloquearia a pagina inteira. */
+.glow-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}

@@ -53,6 +53,13 @@ export class GlowCursorDirective implements OnDestroy {
   readonly fadeDuration = input(900);
   readonly blendMode = input<'normal' | 'screen' | 'plus-lighter'>('screen');
   readonly maxDevicePixelRatio = input(1.5);
+  /**
+   * Efeito de tela cheia: o canvas vira uma camada fixa cobrindo a viewport
+   * e o ponteiro e lido de `window`. Sem isto, o efeito fica limitado ao
+   * tamanho do elemento hospedeiro — util para um cartao, inutil para a
+   * pagina (o cursor passa a maior parte do tempo fora da area).
+   */
+  readonly fullscreen = input(false);
 
   constructor() {
     // afterNextRender garante que o elemento ja esta no DOM com tamanho
@@ -62,6 +69,9 @@ export class GlowCursorDirective implements OnDestroy {
 
       const el = this.host.nativeElement;
       this.cursor = createGlowCursor(el, {
+        // Em tela cheia o container e uma camada inerte: quem alimenta a
+        // posicao e a window, senao o efeito nunca receberia pointermove.
+        listenTarget: this.fullscreen() ? window : null,
         color: this.color(),
         secondaryColor: this.secondaryColor(),
         trailLength: this.trailLength(),

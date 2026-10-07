@@ -35,7 +35,7 @@ async function rolar(p, voltas) {
   p.on('pageerror', (e) => errs.push(String(e)));
   p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
 
-  await p.goto('http://localhost:4200', { waitUntil: 'networkidle' });
+  await p.goto('http://localhost:4200', { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('app-movie-card', { timeout: 25000 });
   await p.waitForTimeout(2000);
 
