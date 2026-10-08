@@ -117,16 +117,43 @@ Depois preencha em `backend/.env`:
 TMDB_API_KEY=sua_chave
 USE_TMDB=true
 
-# IA real (escolha um)
-AI_PROVIDER=gemini
-GEMINI_API_KEY=sua_chave
-# ou: AI_PROVIDER=openai + OPENAI_API_KEY
-# ou: AI_PROVIDER=anthropic + ANTHROPIC_API_KEY
+# IA real (escolha um provedor)
+# --- OpenRouter (recomendado: uma chave, centenas de modelos) ---
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=sua_chave
+OPENROUTER_MODEL=poolside/laguna-s-2.1:free
+OPENROUTER_FALLBACKS=poolside/laguna-xs-2.1:free,moonshotai/kimi-k2.6
+
+# --- Ollama Cloud (modelos gratuitos, sem custo) ---
+# AI_PROVIDER=ollama
+# OLLAMA_API_KEY=sua_chave
+# OLLAMA_MODEL=gpt-oss:20b
+
+# --- Outros ---
+# AI_PROVIDER=gemini    + GEMINI_API_KEY
+# AI_PROVIDER=openai    + OPENAI_API_KEY
+# AI_PROVIDER=anthropic + ANTHROPIC_API_KEY
 ```
 
 Reinicie o backend. `/api/health` mostra qual fonte está ativa.
 
+### Trocando de provedor de IA
+
+Toda a seleção vive em `backend/.env` — nenhum código precisa mudar. O
+`OPENROUTER_FALLBACKS` aceita uma lista separada por vírgula: se o modelo
+principal devolver `429` (rate limit), `404`, erro de rede ou responder sem
+JSON, o backend tenta o próximo da lista antes de cair no motor local.
+
+```dotenv
+# Exemplo: cadeia OpenRouter -> Ollama Cloud -> motor local
+AI_PROVIDER=openrouter
+OPENROUTER_MODEL=poolside/laguna-s-2.1:free
+OPENROUTER_FALLBACKS=poolside/laguna-xs-2.1:free,moonshotai/kimi-k2.6
+```
+
 - Chave do TMDB: https://www.themoviedb.org/settings/api
+- OpenRouter: https://openrouter.ai/keys
+- Ollama Cloud: https://ollama.com/settings
 - Gemini: https://aistudio.google.com/apikey
 
 **Nenhuma chave chega ao navegador.** O Express é o único processo que lê o `.env`.

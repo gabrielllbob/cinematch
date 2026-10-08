@@ -23,6 +23,12 @@ const CONFIG = {
   openrouter: {
     key: process.env.OPENROUTER_API_KEY,
     model: process.env.OPENROUTER_MODEL || 'anthropic/claude-sonnet-4.5',
+    // Reservas usadas quando o principal da 429/404/erro ou responde sem JSON.
+    // Lista separada por virgula em OPENROUTER_FALLBACKS.
+    fallbacks: (process.env.OPENROUTER_FALLBACKS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
     baseUrl: process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
     // OpenRouter recomenda identificar a app para aparecer no ranking.
     referer: process.env.OPENROUTER_SITE_URL || 'http://localhost:4200',
@@ -202,43 +208,66 @@ async function callAnthropic(messages, maxTokens = 2000) {
  */
 async function callOpenRouter(messages, maxTokens = 2000) {
   const { key, model, baseUrl, referer, title } = CONFIG.openrouter;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
-  try {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${key}`,
-      'HTTP-Referer': referer,
-      'X-Title': title,
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: messages.system },
-        ...messages.history.map((m) => ({
-          role: m.role === 'bot' ? 'assistant' : 'user',
-          content: m.content,
-        })),
-      ],
-      response_format: { type: 'json_object' },
-      temperature: 0.85,
-      // >= 1200: modelos com reasoning (GLM, Claude, DeepSeek) gastam tokens
-      // com raciocinio antes de emitir o JSON. Com teto menor a resposta chega
-      // truncada em finish_reason=length e content=null.
-      max_tokens: maxTokens,
-    }),
-    signal: controller.signal,
-  });
-  clearTimeout(timeout);
-  if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const data = await res.json();
-  return data?.choices?.[0]?.message?.content || '';
-} catch (err) {
-  clearTimeout(timeout);
-  throw err;
-}
+  // Cadeia de fallback: o modelo principal vem de OPENROUTER_MODEL e os
+  // reservas de OPENROUTER_FALLBACKS (separados por virgula). O OpenRouter
+  // free e instavel por natureza (429/rate-limit/modelo fora do ar), entao
+  // tentar o proximo da lista evita cair no motor local sem necessidade.
+  const chain = [model, ...CONFIG.openrouter.fallbacks].filter(Boolean);
+  let lastErr;
+
+  for (const candidate of chain) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
+    try {
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${key}`,
+          'HTTP-Referer': referer,
+          'X-Title': title,
+        },
+        body: JSON.stringify({
+          model: candidate,
+          messages: [
+            { role: 'system', content: messages.system },
+            ...messages.history.map((m) => ({
+              role: m.role === 'bot' ? 'assistant' : 'user',
+              content: m.content,
+            })),
+          ],
+          response_format: { type: 'json_object' },
+          temperature: 0.85,
+          // >= 1200: modelos com reasoning gastam tokens com raciocinio antes
+          // de emitir o JSON; com teto menor a resposta chega truncada.
+          max_tokens: maxTokens,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!res.ok) {
+        lastErr = new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 150)}`);
+        console.warn(`[openrouter] ${candidate} falhou (${res.status}); tentando o proximo.`);
+        continue;
+      }
+      const data = await res.json();
+      const content = data?.choices?.[0]?.message?.content || '';
+      // Alguns modelos gratuitos devolvem resposta de safety-check em vez do
+      // JSON pedido; isso nao serve e deve tentar o proximo da cadeia.
+      if (!content.includes('{')) {
+        lastErr = new Error(`OpenRouter ${candidate} devolveu resposta sem JSON`);
+        console.warn(`[openrouter] ${candidate} sem JSON; tentando o proximo.`);
+        continue;
+      }
+      if (candidate !== model) console.warn(`[openrouter] respondido por ${candidate}`);
+      return content;
+    } catch (err) {
+      clearTimeout(timeout);
+      lastErr = err;
+      console.warn(`[openrouter] ${candidate} erro (${err.message}); tentando o proximo.`);
+    }
+  }
+  throw lastErr || new Error('OpenRouter: nenhum modelo da cadeia respondeu');
 }
 
 /**
