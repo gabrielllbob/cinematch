@@ -28,6 +28,11 @@ const CONFIG = {
     referer: process.env.OPENROUTER_SITE_URL || 'http://localhost:4200',
     title: process.env.OPENROUTER_APP_NAME || 'CineMatch',
   },
+  ollama: {
+    key: process.env.OLLAMA_API_KEY,
+    model: process.env.OLLAMA_MODEL || 'gpt-oss:20b',
+    baseUrl: process.env.OLLAMA_BASE_URL || 'https://ollama.com',
+  },
 };
 
 /** O provedor esta configurado com credencial? */
@@ -41,6 +46,8 @@ function aiAvailable() {
       return Boolean(CONFIG.anthropic.key);
     case 'openrouter':
       return Boolean(CONFIG.openrouter.key);
+    case 'ollama':
+      return Boolean(CONFIG.ollama.key);
     default:
       return false;
   }
@@ -195,7 +202,10 @@ async function callAnthropic(messages, maxTokens = 2000) {
  */
 async function callOpenRouter(messages, maxTokens = 2000) {
   const { key, model, baseUrl, referer, title } = CONFIG.openrouter;
-  const res = await fetch(`${baseUrl}/chat/completions`, {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -219,10 +229,16 @@ async function callOpenRouter(messages, maxTokens = 2000) {
       // truncada em finish_reason=length e content=null.
       max_tokens: maxTokens,
     }),
+    signal: controller.signal,
   });
+  clearTimeout(timeout);
   if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
   return data?.choices?.[0]?.message?.content || '';
+} catch (err) {
+  clearTimeout(timeout);
+  throw err;
+}
 }
 
 /**
@@ -308,6 +324,49 @@ async function planQuery(trimmed) {
   };
 }
 
+/**
+ * Ollama Cloud (https://ollama.com) — modelos gratuitos como gpt-oss:20b,
+ * nemotron-3-nano:30b e gemma4:31b. Endpoint proprio /api/chat, nao o
+ * /v1/chat/completions do OpenAI.
+ */
+async function callOllama(messages, maxTokens = 2000) {
+  const { key, model, baseUrl } = CONFIG.ollama;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 60000);
+  try {
+    const res = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        // Ollama aceita `format: 'json'` para forcar saida JSON valida — sem
+        // isso o modelo responde em prosa e o parse do contrato falha.
+        format: 'json',
+        messages: [
+          { role: 'system', content: messages.system },
+          ...messages.history.map((m) => ({
+            role: m.role === 'bot' ? 'assistant' : 'user',
+            content: m.content,
+          })),
+        ],
+        options: { temperature: 0.85, num_predict: Math.max(maxTokens, 2400) },
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!res.ok) throw new Error(`Ollama ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const data = await res.json();
+    return data?.message?.content || '';
+  } catch (err) {
+    clearTimeout(timeout);
+    throw err;
+  }
+}
+
 /** Despacha para o provedor configurado. */
 async function callProvider(messages, { maxTokens = 2000 } = {}) {
   switch (CONFIG.provider) {
@@ -319,6 +378,8 @@ async function callProvider(messages, { maxTokens = 2000 } = {}) {
       return callAnthropic(messages, maxTokens);
     case 'openrouter':
       return callOpenRouter(messages, maxTokens);
+    case 'ollama':
+      return callOllama(messages, maxTokens);
     default:
       return '';
   }
@@ -363,6 +424,22 @@ async function chat(message, history = []) {
     const raw = await callProvider(messages);
     const parsed = sanitize(parseJson(raw), ground);
     if (!parsed) throw new Error('Resposta da IA fora do contrato esperado');
+
+    // Se o modelo respondeu em prosa sem recomendar (comum em modelos menores),
+    // o motor local completa os cards a partir dos mesmos candidatos: o texto
+    // da IA e mantido, mas o usuario nunca fica sem os filmes.
+    if (parsed.recommendations.length === 0 && ground.length > 0) {
+      const local = recommend(trimmed, safeHistory);
+      if (local.recommendations.length > 0) {
+        return {
+          message: parsed.message || local.message,
+          recommendations: local.recommendations,
+          provider: CONFIG.provider,
+          candidates: ground.length,
+          completed: true,
+        };
+      }
+    }
 
     return { ...parsed, provider: CONFIG.provider, candidates: ground.length };
   } catch (err) {
