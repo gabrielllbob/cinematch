@@ -6,6 +6,23 @@
   transition: padding-right 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* RippleDistortion como overlay por cima dos cards.
+   position: fixed + z-index alto + pointer-events: none = os cards
+   continuam clicáveis mas a distorção visual passa por cima deles. */
+.ripple-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ripple-layer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 @media (min-width: 769px) {
   .page--chat-open {
     padding-right: calc(var(--cm-chat-width) + var(--cm-s5));

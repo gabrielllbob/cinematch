@@ -16,6 +16,7 @@ import { MovieCardComponent } from '../movie-card/movie-card';
 import { MovieDetailModalComponent } from '../movie-detail-modal/movie-detail-modal';
 import { ChatbotComponent } from '../chatbot/chatbot';
 import { GlowCursorDirective } from '../../directives/glow-cursor.directive';
+import { RippleDistortionDirective } from '../../directives/ripple-distortion.directive';
 
 const DEBOUNCE_MS = 320;
 /** Margem antecipada para carregar a proxima pagina antes do fim da tela. */
@@ -30,6 +31,7 @@ const LOAD_MARGIN_PX = '600px';
     MovieDetailModalComponent,
     ChatbotComponent,
     GlowCursorDirective,
+    RippleDistortionDirective,
   ],
   templateUrl: './catalog.html',
   styleUrl: './catalog.scss',
