@@ -6,13 +6,30 @@
   transition: padding-right 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* RippleDistortion como overlay por cima dos cards.
-   position: fixed + z-index alto + pointer-events: none = os cards
-   continuam clicáveis mas a distorção visual passa por cima deles. */
-.ripple-layer {
+/* ---- Background + RippleDistortion ----
+   z-index: 9999 = POR CIMA de tudo (glow-layer, cards, topbar, FAB).
+   O canvas do ogl é um overlay interativo que distorce o wallpaper
+   debaixo. pointer-events: none garante que os cards continuem clicáveis. */
+.wallpaper-wrapper {
   position: fixed;
   inset: 0;
-  z-index: 9998;
+  z-index: 9999;
+  overflow: hidden;
+}
+
+.wallpaper-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+}
+
+.ripple-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   pointer-events: none;
   overflow: hidden;
 }

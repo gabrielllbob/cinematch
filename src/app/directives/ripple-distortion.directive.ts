@@ -63,11 +63,6 @@ export class RippleDistortionDirective implements OnDestroy {
   readonly quality = input<'low' | 'medium' | 'high'>('low');
   /** Liga/desliga o efeito. */
   readonly enabled = input(true);
-  /**
-   * Torna o canvas um overlay fixo por cima de TODO o conteúdo (incluindo cards),
-   * em vez de ficar preso ao tamanho do elemento hospedeiro.
-   */
-  readonly overlay = input(false);
 
   constructor() {
     afterNextRender(() => {
@@ -94,19 +89,6 @@ export class RippleDistortionDirective implements OnDestroy {
         quality: this.quality(),
         enabled: this.enabled(),
       });
-
-      if (this.overlay()) {
-        const canvas = el.querySelector('canvas');
-        if (canvas) {
-          canvas.style.position = 'fixed';
-          canvas.style.top = '0';
-          canvas.style.left = '0';
-          canvas.style.width = '100vw';
-          canvas.style.height = '100vh';
-          canvas.style.zIndex = '9999';
-          canvas.style.pointerEvents = 'none';
-        }
-      }
     });
   }
 

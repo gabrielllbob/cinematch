@@ -21,32 +21,35 @@
     aria-hidden="true"
   ></div>
 
-  <!-- RippleDistortion como overlay por cima dos cards. A diretiva usa
-       `overlay=true` para cobrir a viewport inteira com pointer-events:none,
-       então os cards continuam clicáveis mas recebem a distorção visual. -->
-  <div
-    class="ripple-layer"
-    appRippleDistortion
-    [overlay]="true"
-    src="/assets/wallpaper.jpg"
-    [brushSize]="120"
-    [strength]="0.18"
-    [swirl]="1.2"
-    [rings]="5"
-    [spread]="6"
-    [fade]="3.5"
-    [spacing]="18"
-    [dispersion]="0.35"
-    [glint]="0.6"
-    tint="#a855f7"
-    [tintAmount]="0.12"
-    [grayscale]="false"
-    highlightColor="#ffffff"
-    trigger="hover"
-    [clickStrength]="2"
-    quality="medium"
-    aria-hidden="true"
-  ></div>
+  <!-- Imagem de fundo base (wallpaper) que o RippleDistortion vai distorcer.
+       Carregada via <img> para que o browser faça cache, e o canvas WebGL
+       fica por cima como overlay interativo. -->
+  <div class="wallpaper-wrapper">
+    <img class="wallpaper-img" src="/assets/wallpaper.jpg" alt="" aria-hidden="true" />
+
+    <!-- RippleDistortion como overlay interativo POR CIMA de tudo.
+         Configuração exata do exemplo React Bits:
+         brushSize=40, strength=0.01, swirl=3, graysale=false, spread=10,
+         fade=5, spacing=40, tintAmount=0, clickStrength=4 -->
+    <div
+      class="ripple-layer"
+      appRippleDistortion
+      src="/assets/wallpaper.jpg"
+      [brushSize]="40"
+      [strength]="0.01"
+      [swirl]="3"
+      [rings]="5"
+      [grayscale]="false"
+      [spread]="10"
+      [fade]="5"
+      [spacing]="40"
+      [tintAmount]="0"
+      [clickStrength]="4"
+      trigger="both"
+      quality="medium"
+      aria-hidden="true"
+    ></div>
+  </div>
 
   <header class="topbar">
     <div class="brand">
