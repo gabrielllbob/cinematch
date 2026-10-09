@@ -1,6 +1,6 @@
 .page {
   position: relative;
-  z-index: 0;
+  z-index: 1;
   min-height: 100vh;
   padding: var(--cm-s5) var(--cm-s5) var(--cm-s8);
   max-width: 1400px;
@@ -8,33 +8,27 @@
   transition: padding-right 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* ---- Background (wallpaper) ----
-   position: fixed + z-index:0 = sempre no fundo, por trás de tudo */
-.wallpaper-img {
-  position: fixed;
-  top: 0; left: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: 0;
-}
-
-/* ---- RippleDistortion ----
-   z-index:1 = POR CIMA do wallpaper e dos cards.
-   O canvas distorce visualmente tudo por baixo, mas como o efeito
-   usa a textura do wallpaper, ele parece estar "em cima". */
+/* ---- RippleDistortion (canvas WebGL) ----
+   position: fixed + z-index: 0 = POR TRÁS de todos os elementos.
+   O canvas renderiza o wallpaper internamente via WebGL.
+   pointer-events: none = não bloqueia cliques nos cards. */
 .ripple-layer {
   position: fixed;
-  inset: 0;
-  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
   pointer-events: none;
-  overflow: hidden;
 }
 
 .ripple-layer canvas {
-  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
+  display: block;
 }
 
 @media (min-width: 769px) {

@@ -80,35 +80,42 @@ vec2 coverUV(vec2 uv) {
   return (uv * uResolution - offset) / scaledSize;
 }
 void main() {
-  float amount = texture2D(uDisplacement, vUv).r;
   vec2 base = coverUV(vUv);
-  float theta = amount * uSwirl * TAU;
-  vec2 dir = vec2(sin(theta), cos(theta));
-  vec2 push = dir * amount * uStrength;
-  vec3 color;
-  if (uDispersion > 0.001) {
-    float split = uDispersion * 0.25;
-    color.r = texture2D(uTexture, base + push * (1.0 + split)).r;
-    color.g = texture2D(uTexture, base + push).g;
-    color.b = texture2D(uTexture, base + push * (1.0 - split)).b;
-  } else {
-    color = texture2D(uTexture, base + push).rgb;
+  vec3 color = texture2D(uTexture, base).rgb;
+
+  float amount = texture2D(uDisplacement, vUv).r;
+
+  if (amount > 0.001) {
+    float theta = amount * uSwirl * TAU;
+    vec2 dir = vec2(sin(theta), cos(theta));
+    vec2 push = dir * amount * uStrength;
+
+    if (uDispersion > 0.001) {
+      float split = uDispersion * 0.25;
+      color.r = texture2D(uTexture, base + push * (1.0 + split)).r;
+      color.g = texture2D(uTexture, base + push).g;
+      color.b = texture2D(uTexture, base + push * (1.0 - split)).b;
+    } else {
+      color = texture2D(uTexture, base + push).rgb;
+    }
+
+    if (uGrayscale > 0.001) {
+      color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), uGrayscale);
+    }
+    if (uTintAmount > 0.001) {
+      color = mix(color, color * uTint * 1.9, clamp(amount * 1.6, 0.0, 1.0) * uTintAmount);
+    }
+    if (uGlint > 0.001) {
+      float ex = texture2D(uDisplacement, vUv + vec2(uTexel.x, 0.0)).r - texture2D(uDisplacement, vUv - vec2(uTexel.x, 0.0)).r;
+      float ey = texture2D(uDisplacement, vUv + vec2(0.0, uTexel.y)).r - texture2D(uDisplacement, vUv - vec2(0.0, uTexel.y)).r;
+      vec3 normal = normalize(vec3(-ex * 26.0, -ey * 26.0, 1.0));
+      vec3 light = normalize(vec3(-0.35, 0.55, 1.0));
+      float raw = pow(max(dot(normal, light), 0.0), 22.0);
+      float flatSpec = pow(max(light.z, 0.0), 22.0);
+      color += uHighlight * clamp((raw - flatSpec) / max(1.0 - flatSpec, 0.0001), 0.0, 1.0) * uGlint;
+    }
   }
-  if (uGrayscale > 0.001) {
-    color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), uGrayscale);
-  }
-  if (uTintAmount > 0.001) {
-    color = mix(color, color * uTint * 1.9, clamp(amount * 1.6, 0.0, 1.0) * uTintAmount);
-  }
-  if (uGlint > 0.001) {
-    float ex = texture2D(uDisplacement, vUv + vec2(uTexel.x, 0.0)).r - texture2D(uDisplacement, vUv - vec2(uTexel.x, 0.0)).r;
-    float ey = texture2D(uDisplacement, vUv + vec2(0.0, uTexel.y)).r - texture2D(uDisplacement, vUv - vec2(0.0, uTexel.y)).r;
-    vec3 normal = normalize(vec3(-ex * 26.0, -ey * 26.0, 1.0));
-    vec3 light = normalize(vec3(-0.35, 0.55, 1.0));
-    float raw = pow(max(dot(normal, light), 0.0), 22.0);
-    float flatSpec = pow(max(light.z, 0.0), 22.0);
-    color += uHighlight * clamp((raw - flatSpec) / max(1.0 - flatSpec, 0.0001), 0.0, 1.0) * uGlint;
-  }
+
   gl_FragColor = vec4(color, 1.0);
 }
 `;
@@ -146,9 +153,9 @@ export function createRippleDistortion(mount, options = {}) {
   const config = { brushSize, spread, fade, spacing, clickStrength, trigger, enabled };
   const reduceMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const renderer = new Renderer({ alpha: false, antialias: false, dpr: Math.min(window.devicePixelRatio || 1, 2) });
+  const renderer = new Renderer({ alpha: true, antialias: false, dpr: Math.min(window.devicePixelRatio || 1, 2) });
   const gl = renderer.gl;
-  gl.clearColor(0, 0, 0, 1);
+  gl.clearColor(0, 0, 0, 0);
   const canvas = gl.canvas;
   canvas.style.width = '100%';
   canvas.style.height = '100%';
@@ -217,8 +224,8 @@ export function createRippleDistortion(mount, options = {}) {
   let height = 1;
 
   const resize = () => {
-    width = Math.max(1, mount.clientWidth);
-    height = Math.max(1, mount.clientHeight);
+    width = Math.max(1, window.innerWidth);
+    height = Math.max(1, window.innerHeight);
     renderer.setSize(width, height);
     compositeUniforms.uResolution.value = [width, height];
     const scale = QUALITY_SCALE[quality] || QUALITY_SCALE.high;
@@ -230,6 +237,7 @@ export function createRippleDistortion(mount, options = {}) {
 
   const ro = new ResizeObserver(resize);
   ro.observe(mount);
+  window.addEventListener('resize', resize);
   resize();
 
   const setNewWave = (x, y, power) => {
@@ -316,6 +324,7 @@ export function createRippleDistortion(mount, options = {}) {
       ro.disconnect();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('resize', resize);
       if (canvas.parentNode === mount) mount.removeChild(canvas);
       const ext = gl.getExtension('WEBGL_lose_context');
       if (ext) ext.loseContext();

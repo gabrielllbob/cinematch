@@ -21,15 +21,9 @@
     aria-hidden="true"
   ></div>
 
-  <!-- Imagem de fundo base (wallpaper) com z-index:0 = por trás de tudo.
-       Carregada via <img> para cache do browser.
-       O RippleDistortion (canvas) fica por cima com z-index:1. -->
-  <img class="wallpaper-img" src="/assets/wallpaper.jpg" alt="" aria-hidden="true" />
-
-  <!-- RippleDistortion como overlay interativo POR CIMA do wallpaper.
-       Configuração exata do exemplo React Bits:
-       brushSize=40, strength=0.01, swirl=3, graysale=false, spread=10,
-       fade=5, spacing=40, tintAmount=0, clickStrength=4 -->
+  <!-- RippleDistortion: canvas WebGL renderiza o wallpaper internamente.
+       A diretiva carrega a imagem via prop src e renderiza tudo via WebGL.
+       z-index: 1 = POR CIMA dos cards, mas pointer-events: none = clicável. -->
   <div
     class="ripple-layer"
     appRippleDistortion
