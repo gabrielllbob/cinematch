@@ -178,21 +178,38 @@ select {
   user-select: none;
 }
 
-.glow-cursor > *:not(.glow-cursor__canvas) {
-  position: relative;
-  z-index: 1;
-}
-
-/* ---- Camada de tela cheia -----------------------------------------------
-   O efeito cobrindo a pagina inteira, e nao so o topbar (46px de altura):
-   ali o cursor quase nunca entrava. A camada e `position: fixed` cobrindo a
-   viewport, atras de todo o conteudo e INERTE a cliques — quem alimenta a
-   posicao do ponteiro e a window (opcao listenTarget). Sem
-   `pointer-events: none` a camada bloquearia a pagina inteira. */
+/* ---- GlowCursor ---- */
 .glow-layer {
   position: fixed;
   inset: 0;
   z-index: 9999;
   pointer-events: none;
   overflow: hidden;
+}
+
+.glow-cursor > *:not(.glow-cursor__canvas) {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- RippleDistortion (canvas WebGL background) ----
+   z-index: 0 no body = sempre por trás de tudo.
+   O canvas renderiza o wallpaper + distorção via WebGL. */
+.ripple-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.ripple-layer canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }

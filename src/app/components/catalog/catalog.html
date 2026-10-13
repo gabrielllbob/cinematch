@@ -1,48 +1,4 @@
 <div class="page" [class.page--chat-open]="chat.open()">
-  <!-- Camada de tela cheia do GlowCursor: a trilha segue o ponteiro por
-       TODA a pagina, nao so sobre a barra do topo. Precisa ser o primeiro
-       filho e ficar atras do conteudo (ver .glow-cursor--fullscreen).
-       As cores sao os tokens do projeto (accent ciano -> primary ambar). -->
-  <div
-    class="glow-layer"
-    appGlowCursor
-    [fullscreen]="true"
-    color="#ff0000"
-    secondaryColor="#3e00ff"
-    [trailLength]="9"
-    [trailWidth]="2"
-    [followSpeed]="0.33"
-    [glowIntensity]="2"
-    [glowSpread]="3"
-    [hotspot]="1"
-    [brightness]="2.5"
-    [idleTimeout]="2000"
-    [fadeDuration]="2500"
-    aria-hidden="true"
-  ></div>
-
-  <!-- RippleDistortion: canvas WebGL renderiza o wallpaper internamente.
-       A diretiva carrega a imagem via prop src e renderiza tudo via WebGL.
-       z-index: 1 = POR CIMA dos cards, mas pointer-events: none = clicável. -->
-  <div
-    class="ripple-layer"
-    appRippleDistortion
-    src="/assets/wallpaper.jpg"
-    [brushSize]="40"
-    [strength]="0.01"
-    [swirl]="3"
-    [rings]="5"
-    [grayscale]="false"
-    [spread]="10"
-    [fade]="5"
-    [spacing]="40"
-    [tintAmount]="0"
-    [clickStrength]="4"
-    trigger="both"
-    quality="medium"
-    aria-hidden="true"
-  ></div>
-
   <header class="topbar">
     <div class="brand">
       <span class="brand__mark" aria-hidden="true">▣</span>
