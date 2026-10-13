@@ -14,6 +14,9 @@ import { createGlowCursor } from '../../glow-cursor/glow-cursor';
  *  - no body, os efeitos são irmãos de <app-root>: z-index 0 (ripple, atrás
  *    de tudo) e 9999 (glow, na frente de tudo) valem contra a página inteira,
  *    sem herdar contexto de empilhamento de ninguém.
+ *
+ * Os elementos vão SOLTOS no body (sem wrapper): um wrapper `position: fixed`
+ * cria stacking context e prende o z-index dos filhos, anulando o 9999 do glow.
  */
 @Injectable({ providedIn: 'root' })
 export class BackgroundService {
@@ -30,19 +33,17 @@ export class BackgroundService {
   private mount(): void {
     if (this.root || typeof document === 'undefined') return;
 
-    const root = document.createElement('div');
-    root.id = 'bg-effects-root';
-    // pointer-events: none na raiz inteira — nenhum dos dois efeitos deve
-    // roubar cliques dos cards. Os listeners de ponteiro vêm da window.
-    root.style.cssText =
-      'position:fixed;inset:0;z-index:0;pointer-events:none;';
-    document.body.appendChild(root);
-    this.root = root;
+    // IMPORTANTE: os dois efeitos são anexados DIRETO no <body>, sem wrapper.
+    // Um wrapper com `position: fixed` cria stacking context e prende os
+    // z-index dos filhos — foi o que impedia o glow (9999) de passar na
+    // frente do .page (z-index 1). Soltos no body, cada z-index vale contra
+    // a página inteira.
+    this.root = document.body;
 
     // --- RippleDistortion: fundo de tudo (z-index 0) ---
     const rippleEl = document.createElement('div');
     rippleEl.className = 'ripple-layer';
-    root.appendChild(rippleEl);
+    document.body.appendChild(rippleEl);
     this.ripple = createRippleDistortion(rippleEl, {
       src: '/assets/wallpaper.jpg',
       brushSize: 40,
@@ -62,7 +63,7 @@ export class BackgroundService {
     // --- GlowCursor: na frente de tudo (z-index 9999) ---
     const glowEl = document.createElement('div');
     glowEl.className = 'glow-layer';
-    root.appendChild(glowEl);
+    document.body.appendChild(glowEl);
     this.glow = createGlowCursor(glowEl, {
       listenTarget: window,
       color: '#ff0000',
@@ -81,7 +82,6 @@ export class BackgroundService {
   destroy(): void {
     this.ripple?.destroy();
     this.glow?.destroy();
-    this.root?.remove();
     this.ripple = this.glow = null;
     this.root = null;
   }
