@@ -265,6 +265,19 @@ async function detail(id) {
   return m;
 }
 
+/** Duracao e generos de um filme (as listas do TMDB nao trazem `runtime` nem nomes de genero). */
+async function facts(id) {
+  if (activeSource() !== 'tmdb') {
+    const m = byId.get(Number(id));
+    return { runtime: m?.runtime ?? null, genres: m?.genres ?? [] };
+  }
+  const m = await tmdbGet(`/movie/${Number(id)}`);
+  return {
+    runtime: Number.isFinite(m.runtime) && m.runtime > 0 ? m.runtime : null,
+    genres: (m.genres || []).map((g) => g.name),
+  };
+}
+
 async function genreId(genre) {
   const data = await tmdbGet('/genre/movie/list');
   const found = (data.genres || []).find(
@@ -307,4 +320,4 @@ async function popularIds() {
   }
 }
 
-module.exports = { list, search, detail, listGenres, activeSource, catalog, popularIds, SORT_OPTIONS };
+module.exports = { list, search, detail, facts, listGenres, activeSource, catalog, popularIds, SORT_OPTIONS };

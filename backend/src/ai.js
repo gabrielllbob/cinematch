@@ -449,13 +449,22 @@ async function chat(message, history = []) {
     // Etapa 2: consultar o catalogo REAL (20 mil filmes), nao uma lista fixa.
     const candidates = await runQuery({ ...plan, limit: 40 });
     const available = candidates.length > 0 ? candidates : await groundingMovies();
-    const ground = available
+    const genreOk = m => {
+      const genres = (m.genres || []).map(normalizeGenre);
+      return !explicit.negated.some(g => genres.includes(normalizeGenre(g))) &&
+        (!explicit.explicitGenres.length || explicit.explicitGenres.some(g => genres.includes(normalizeGenre(g))));
+    };
+    // Listas do TMDB nao trazem duracao nem nomes de genero: completa so os primeiros candidatos.
+    const needsFacts = durationLimit || explicit.explicitGenres.length || explicit.negated.length;
+    const pool = needsFacts
+      ? await Promise.all(available.slice(0, 24).map(async m => {
+        if (Number.isFinite(m.runtime) && m.runtime > 0 && (m.genres || []).length) return m;
+        try { return { ...m, ...(await movies.facts(m.id)) }; } catch { return m; }
+      }))
+      : available;
+    const ground = pool
       .filter(m => !durationLimit || (Number.isFinite(m.runtime) && m.runtime > 0 && m.runtime <= durationLimit))
-      .filter(m => {
-        const genres = (m.genres || []).map(normalizeGenre);
-        return !explicit.negated.some(g => genres.includes(normalizeGenre(g))) &&
-          (!explicit.explicitGenres.length || explicit.explicitGenres.some(g => genres.includes(normalizeGenre(g))));
-      })
+      .filter(genreOk)
       .slice(0, 16);
     if (!ground.length) {
       return { message: 'Não achei filmes no catálogo que satisfaçam essas restrições.', recommendations: [], provider: 'local', model: null, recommendationSource: 'rules' };
