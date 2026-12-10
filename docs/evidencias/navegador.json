@@ -1,0 +1,32 @@
+{
+  "utc": "2026-12-10T13:02:10.178Z",
+  "browser": "158.0.4370.61",
+  "base": "http://127.0.0.1:5195",
+  "initialCards": 20,
+  "firstCardMs": 954,
+  "modalEscape": true,
+  "chat": {
+    "query": "Recomende uma comédia leve de até 120 minutos.",
+    "chatCardsMs": 309,
+    "provider": "local",
+    "model": null,
+    "source": "rules",
+    "degraded": false,
+    "count": 4
+  },
+  "mobile": {
+    "closed": {
+      "viewport": 390,
+      "document": 390,
+      "screen": 390,
+      "overflow": []
+    },
+    "open": {
+      "viewport": 390,
+      "document": 390,
+      "screen": 390,
+      "overflow": []
+    }
+  },
+  "errors": []
+}

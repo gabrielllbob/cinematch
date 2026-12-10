@@ -133,6 +133,7 @@ function analyze(message) {
   if (hm) maxRuntime = parseInt(hm[1], 10);
   else if (hh) maxRuntime = parseInt(hh[1], 10) * 60;
 
+  const explicitGenres = [...new Set(genres.filter(g => !negated.has(g)))];
   // Referencia a um filme concreto ("tipo Matrix"): puxa os generos dele.
   const mentioned = catalog.filter(
     (m) =>
@@ -162,6 +163,7 @@ function analyze(message) {
   return {
     vibes: keptVibes,
     genres: wanted,
+    explicitGenres,
     negated: [...negated],
     mentioned: mentioned.map((m) => m.id),
     minRuntime,
@@ -320,6 +322,7 @@ function recommend(message, history = []) {
   // O filme serve de DNA, nao de resposta: "algo tipo Matrix" nunca devolve Matrix.
   const ranked = catalog
     .filter((m) => !profile.negated.some((g) => m.genres.includes(g)))
+    .filter((m) => !profile.explicitGenres.length || profile.explicitGenres.some(g => m.genres.includes(g)))
     .filter((m) => (profile.maxRuntime ? m.runtime <= profile.maxRuntime : true))
     .filter((m) => (profile.minRuntime ? m.runtime >= profile.minRuntime : true))
     .filter((m) => !profile.mentioned.includes(m.id))
@@ -339,26 +342,8 @@ function recommend(message, history = []) {
     };
   }
 
-  // 2 a 4 filmes. Se o tempo apertado deixa menos de 2, alarga a janela
-  // progressivamente: e melhor 2 filmes 20% longos do que um so.
-  let picks = ranked.slice(0, 4);
-  let windowUsed = profile.maxRuntime;
-  if (picks.length < 2 && profile.maxRuntime) {
-    for (const extra of [20, 40, 60]) {
-      const wider = catalog
-        .filter((m) => !profile.negated.some((g) => m.genres.includes(g)))
-        .filter((m) => m.runtime <= profile.maxRuntime + extra)
-        .filter((m) => !profile.mentioned.includes(m.id))
-        .map((m) => ({ movie: m, ...score(m, profile) }))
-        .filter((r) => r.pts > 0)
-        .sort((a, b) => b.pts - a.pts);
-      if (wider.length >= 2) {
-        windowUsed = profile.maxRuntime + extra;
-        picks = wider.slice(0, 4);
-        break;
-      }
-    }
-  }
+  // Não ultrapassar o tempo solicitado só para completar uma lista.
+  const picks = ranked.slice(0, 4);
 
   // "nao quero terror" nao e pedido de terror: sem vibe positiva, a abertura
   // nao pode vender o genero que o usuario acabou de excluir.
@@ -371,13 +356,13 @@ function recommend(message, history = []) {
     profile.mentioned.length
       ? `Voce citou ${catalog.find((m) => m.id === profile.mentioned[0]).title}, entao fui pelo DNA dele.`
       : profile.maxRuntime
-        ? `Como voce tem uns ${windowUsed} minutos, escolhi o que cabe nessa janela.`
+        ? `Como voce tem uns ${profile.maxRuntime} minutos, escolhi o que cabe nessa janela.`
         : 'Separei alguns que combinam com o que voce descreveu.';
 
   const negativeFirst = profile.negated.length && !intro;
   // Sempre entre 2 e 4: se sobrou um so, completa com os melhores do acervo
   // que nao violam nenhuma restricao.
-  if (picks.length < 2) {
+  if (picks.length < 2 && !profile.maxRuntime && !profile.minRuntime && !profile.explicitGenres.length) {
     const taken = new Set(picks.map((p) => p.movie.id));
     for (const m of catalog) {
       if (picks.length >= 2) break;
@@ -391,7 +376,7 @@ function recommend(message, history = []) {
       });
     }
   }
-  picks = picks.slice(0, 4);
+
 
   const lead = negativeFirst
     ? `${fallback} Ficando de fora ${profile.negated.join(' e ')}, como voce pediu.`

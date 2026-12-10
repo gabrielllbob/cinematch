@@ -28,10 +28,10 @@ const REGRAS = [
   'Se o usuario for vago (me indica um filme sem nenhum sinal), faz UMA pergunta criativa e especifica, nao tres genericas.',
   'Preste atencao em restricoes practices: tempo disponivel,Streaming, se ele quer chorar ou rir, se pode ser terror.',
   'Se ele mencionar um filme como referencia ("algo tipo Matrix mas mais lento"), identifica o DNA desse filme e vai por algo com a mesma essence, nao o mesmo genero.',
-  'Recomende entre 2 e 4 filmes por interacao. Nunca 1, nunca 5+.',
+  'Recomende até 4 filmes. Quando poucos atenderem a todas as restrições, recomende apenas esses, mesmo que seja um só.',
   'Ordene as recomendacoes da mais forte para a menos.',
   'Para cada filme, justifique em UMA frase o por que ele funciona AGORA, naquele momento especifico.',
-  'Se o catalogo nao tiver nada que sirva, seja honesto e ofereca a melhor aproximacao disponivel.',
+  'Se nenhum candidato respeitar uma restrição explícita, explique a limitação e devolva recommendations vazio.',
   'Se a mensagem for um "oi" ou um "valeu", respondo curto e continuo a conversa. Nao force recomendacao.',
 ].join('\n');
 

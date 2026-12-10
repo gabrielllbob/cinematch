@@ -5,7 +5,7 @@ import { catchError, map } from 'rxjs/operators';
 import { ChatMessage, ChatRecommendation, ChatResponse, Movie } from '../models';
 import { MovieService } from './movie.service';
 
-const API = 'http://localhost:3000/api';
+const API = '/api';
 
 interface BotPayload {
   role: 'user' | 'bot';

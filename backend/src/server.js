@@ -3,10 +3,11 @@
  * chaves no browser.
  */
 
-require('dotenv').config();
+const path = require('node:path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 const express = require('express');
-const cors = require('cors');
+
 const swaggerUi = require('swagger-ui-express');
 
 const movies = require('./movies');
@@ -17,13 +18,20 @@ const openapi = require('./openapi');
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 
-app.use(cors({ origin: true, credentials: false }));
-app.use(express.json({ limit: '256kb' }));
+const HOST = process.env.HOST || '127.0.0.1';
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+app.use(express.json({ limit: '24kb' }));
+let chatWindowStart = Date.now(), chatCount = 0, chatInFlight = 0;
 
 /** Envolve handlers async para que rejeicoes virem 500 em vez de travar. */
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((err) => {
-  console.error(`[${req.method} ${req.path}]`, err.message);
-  res.status(500).json({ error: 'erro interno', detail: err.message });
+  console.error(`[${req.method}] falha interna`, err.name);
+  res.status(500).json({ error: 'erro interno' });
 });
 
 app.get('/api/health', (req, res) => {
@@ -94,10 +102,24 @@ app.get('/api/movies/:id', wrap(async (req, res) => {
 
 app.post('/api/chat', wrap(async (req, res) => {
   const { message, history } = req.body || {};
-  if (typeof message !== 'string' || !message.trim()) {
-    return res.status(400).json({ error: 'campo "message" obrigatorio' });
+  if (typeof message !== 'string' || !message.trim() || message.length > 600) {
+    return res.status(400).json({ error: 'message deve ter entre 1 e 600 caracteres' });
   }
-  res.json(await ai.chat(message, history));
+  if (history !== undefined && (!Array.isArray(history) || history.length > 12)) {
+    return res.status(400).json({ error: 'history deve ter até 12 mensagens' });
+  }
+  const now = Date.now();
+  if (now - chatWindowStart >= 60000) { chatWindowStart = now; chatCount = 0; }
+  if (chatCount >= 24 || chatInFlight >= 3) {
+    res.set('Retry-After', '60');
+    return res.status(429).json({ error: 'Chat temporariamente ocupado. Tente novamente em instantes.' });
+  }
+  chatCount++;
+  chatInFlight++;
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(await ai.chat(message, history));
+  } finally { chatInFlight--; }
 }));
 
 app.get('/api/chat/greeting', (req, res) => {
@@ -130,15 +152,18 @@ app.use(
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'rota nao encontrada' });
 });
+app.use(express.static(path.resolve(__dirname, '../../dist/cinematch/browser')));
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
-  console.error('[erro]', err);
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'corpo muito grande' });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'JSON inválido' });
+  console.error('[erro]', err.name);
   res.status(500).json({ error: 'erro interno' });
 });
 
-app.listen(PORT, () => {
-  console.log(`CineMatch API em http://localhost:${PORT}`);
+const server = app.listen(PORT, HOST, () => {
+  console.log(`CineMatch API pronta na porta ${server.address().port}`);
   console.log(`  catalogo : ${movies.activeSource()}`);
   console.log(`  IA       : ${ai.activeProvider()}`);
 });

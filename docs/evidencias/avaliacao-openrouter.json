@@ -1,0 +1,140 @@
+{
+  "utc": "2026-12-10T12:56:20.542Z",
+  "rows": [
+    {
+      "id": "C01",
+      "message": "Recomende uma comédia leve de até 120 minutos.",
+      "max": 120,
+      "genre": "Comedia",
+      "status": 200,
+      "ms": 3094,
+      "provider": "openrouter",
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "source": "rules",
+      "degraded": false,
+      "pass": true,
+      "movies": [
+        {
+          "id": 508947,
+          "title": "Turning Red",
+          "runtime": 100,
+          "genres": [
+            "Animacao",
+            "Comedia",
+            "Drama"
+          ],
+          "eligible": true
+        },
+        {
+          "id": 322,
+          "title": "A Vida e Bela",
+          "runtime": 116,
+          "genres": [
+            "Comedia",
+            "Drama"
+          ],
+          "eligible": true
+        },
+        {
+          "id": 105,
+          "title": "De Volta para o Futuro",
+          "runtime": 116,
+          "genres": [
+            "Acao",
+            "Aventura",
+            "Comedia",
+            "Ficcao Cientifica"
+          ],
+          "eligible": true
+        },
+        {
+          "id": 508442,
+          "title": "Soul",
+          "runtime": 100,
+          "genres": [
+            "Animacao",
+            "Comedia",
+            "Drama"
+          ],
+          "eligible": true
+        }
+      ]
+    },
+    {
+      "id": "C02",
+      "message": "Recomende uma ficção científica de até 120 minutos.",
+      "max": 120,
+      "genre": "Ficcao Cientifica",
+      "status": 200,
+      "ms": 1959,
+      "provider": "openrouter",
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "source": "model",
+      "degraded": false,
+      "pass": true,
+      "movies": [
+        {
+          "id": 105,
+          "title": "De Volta para o Futuro",
+          "runtime": 116,
+          "genres": [
+            "Acao",
+            "Aventura",
+            "Comedia",
+            "Ficcao Cientifica"
+          ],
+          "eligible": true
+        }
+      ]
+    },
+    {
+      "id": "C03",
+      "message": "Recomende uma comédia de até 30 minutos.",
+      "max": 30,
+      "empty": true,
+      "status": 200,
+      "ms": 976,
+      "provider": "local",
+      "model": null,
+      "source": "rules",
+      "degraded": false,
+      "pass": true,
+      "movies": []
+    },
+    {
+      "id": "C04",
+      "message": "Quero um drama, sem terror, de até 130 minutos.",
+      "max": 130,
+      "genre": "Drama",
+      "excluded": "Terror",
+      "status": 200,
+      "ms": 2456,
+      "provider": "openrouter",
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "source": "model",
+      "degraded": false,
+      "pass": true,
+      "movies": [
+        {
+          "id": 389,
+          "title": "12 Homens e uma Sentenca",
+          "runtime": 97,
+          "genres": [
+            "Drama"
+          ],
+          "eligible": true
+        },
+        {
+          "id": 322,
+          "title": "A Vida e Bela",
+          "runtime": 116,
+          "genres": [
+            "Comedia",
+            "Drama"
+          ],
+          "eligible": true
+        }
+      ]
+    }
+  ]
+}

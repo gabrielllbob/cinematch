@@ -42,7 +42,7 @@ const spec = {
     license: { name: 'MIT' },
   },
   servers: [
-    { url: 'http://localhost:3000', description: 'Desenvolvimento local' },
+    { url: '/', description: 'Mesma origem do Swagger' },
   ],
   tags: [
     { name: 'Catalogo', description: 'Filmes, busca, filtros e ordenacao' },
@@ -125,7 +125,7 @@ const spec = {
           message: { type: 'string', description: 'Texto conversacional do Cinepipo' },
           recommendations: {
             type: 'array',
-            description: 'Sempre entre 2 e 4 quando a IA recomenda',
+            description: 'Até quatro filmes; pode ser vazio se nenhum for adequado',
             items: {
               type: 'object',
               properties: {
@@ -136,9 +136,12 @@ const spec = {
           },
           provider: {
             type: 'string',
-            enum: ['local', 'gemini', 'openai', 'anthropic', 'openrouter'],
+            enum: ['local', 'gemini', 'openai', 'anthropic', 'openrouter', 'ollama'],
             description: 'Quem respondeu de fato',
           },
+          model: { type: 'string', nullable: true, description: 'Modelo retornado pelo provedor ou identificador solicitado; nulo no modo local' },
+          modelFallback: { type: 'boolean', description: 'A etapa de curadoria usou um modelo secundário configurado' },
+          recommendationSource: { type: 'string', enum: ['model', 'rules'], description: 'Origem dos cards; pode diferir do texto da resposta' },
           candidates: {
             type: 'integer',
             description: 'Quantos filmes o catalogo ofereceu como candidatos. So presente quando ha LLM',

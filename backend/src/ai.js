@@ -10,7 +10,7 @@
  */
 
 const { buildSystemPrompt } = require('./prompts');
-const { recommend } = require('./localEngine');
+const { recommend, analyze } = require('./localEngine');
 const { catalog } = require('./data/catalog');
 const { runQuery } = require('./catalogQuery');
 const movies = require('./movies');
@@ -148,7 +148,7 @@ async function callGemini(messages, maxTokens = 2000) {
   });
   if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
-  return data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
+  return { text: data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '', model: data.modelVersion || model };
 }
 
 async function callOpenAI(messages, maxTokens = 2000) {
@@ -173,7 +173,7 @@ async function callOpenAI(messages, maxTokens = 2000) {
   });
   if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
-  return data?.choices?.[0]?.message?.content || '';
+  return { text: data?.choices?.[0]?.message?.content || '', model: data.model || model };
 }
 
 async function callAnthropic(messages, maxTokens = 2000) {
@@ -198,7 +198,7 @@ async function callAnthropic(messages, maxTokens = 2000) {
   });
   if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
-  return (data?.content || []).map((c) => c.text || '').join('');
+  return { text: (data?.content || []).map((c) => c.text || '').join(''), model: data.model || model };
 }
 
 /**
@@ -237,7 +237,8 @@ async function callOpenRouter(messages, maxTokens = 2000) {
             })),
           ],
           response_format: { type: 'json_object' },
-          temperature: 0.85,
+          temperature: 0.3,
+          ...(process.env.OPENROUTER_DISABLE_REASONING === 'true' ? { reasoning: { enabled: false } } : {}),
           // >= 1200: modelos com reasoning gastam tokens com raciocinio antes
           // de emitir o JSON; com teto menor a resposta chega truncada.
           max_tokens: maxTokens,
@@ -260,7 +261,7 @@ async function callOpenRouter(messages, maxTokens = 2000) {
         continue;
       }
       if (candidate !== model) console.warn(`[openrouter] respondido por ${candidate}`);
-      return content;
+      return { text: content, model: data.model || candidate, modelFallback: candidate !== model };
     } catch (err) {
       clearTimeout(timeout);
       lastErr = err;
@@ -337,7 +338,7 @@ async function planQuery(trimmed) {
   // >= 1200: modelos com reasoning (GLM, Claude) gastam tokens pensando antes
   // do JSON. Com teto menor a resposta sai truncada em prosa, sem JSON nenhum.
   const raw = await callProvider(messages, { maxTokens: 1600 });
-  const plan = parseJson(raw);
+  const plan = parseJson(raw.text);
   if (!plan) throw new Error('planejador fora do contrato');
 
   return {
@@ -389,7 +390,7 @@ async function callOllama(messages, maxTokens = 2000) {
     clearTimeout(timeout);
     if (!res.ok) throw new Error(`Ollama ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const data = await res.json();
-    return data?.message?.content || '';
+    return { text: data?.message?.content || '', model: data.model || model };
   } catch (err) {
     clearTimeout(timeout);
     throw err;
@@ -433,16 +434,32 @@ async function chat(message, history = []) {
     .map((h) => ({ role: h.role, content: h.content.slice(0, 1000) }));
 
   if (!aiAvailable()) {
-    return { ...recommend(trimmed, safeHistory), provider: 'local' };
+    return { ...recommend(trimmed, safeHistory), provider: 'local', model: null, recommendationSource: 'rules' };
   }
 
   try {
     // Etapa 1: entender o pedido -> consulta de catalogo.
     const plan = await planQuery(trimmed);
+    const explicit = analyze(trimmed);
+    const durationLimit = explicit.maxRuntime ?? plan.maxRuntime;
+    const normalizeGenre = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+    if (explicit.explicitGenres.length) plan.genres = explicit.explicitGenres;
+    plan.maxRuntime = durationLimit;
 
     // Etapa 2: consultar o catalogo REAL (20 mil filmes), nao uma lista fixa.
     const candidates = await runQuery({ ...plan, limit: 40 });
-    const ground = candidates.length > 0 ? candidates : await groundingMovies();
+    const available = candidates.length > 0 ? candidates : await groundingMovies();
+    const ground = available
+      .filter(m => !durationLimit || (Number.isFinite(m.runtime) && m.runtime > 0 && m.runtime <= durationLimit))
+      .filter(m => {
+        const genres = (m.genres || []).map(normalizeGenre);
+        return !explicit.negated.some(g => genres.includes(normalizeGenre(g))) &&
+          (!explicit.explicitGenres.length || explicit.explicitGenres.some(g => genres.includes(normalizeGenre(g))));
+      })
+      .slice(0, 16);
+    if (!ground.length) {
+      return { message: 'Não achei filmes no catálogo que satisfaçam essas restrições.', recommendations: [], provider: 'local', model: null, recommendationSource: 'rules' };
+    }
 
     // Etapa 3: a IA escolhe entre os candidatos e escreve a resposta.
     const messages = {
@@ -451,7 +468,7 @@ async function chat(message, history = []) {
     };
 
     const raw = await callProvider(messages);
-    const parsed = sanitize(parseJson(raw), ground);
+    const parsed = sanitize(parseJson(raw.text), ground);
     if (!parsed) throw new Error('Resposta da IA fora do contrato esperado');
 
     // Se o modelo respondeu em prosa sem recomendar (comum em modelos menores),
@@ -464,19 +481,24 @@ async function chat(message, history = []) {
           message: parsed.message || local.message,
           recommendations: local.recommendations,
           provider: CONFIG.provider,
+          model: raw.model,
+          modelFallback: Boolean(raw.modelFallback),
+          recommendationSource: 'rules',
           candidates: ground.length,
           completed: true,
         };
       }
     }
 
-    return { ...parsed, provider: CONFIG.provider, candidates: ground.length };
+    return { ...parsed, provider: CONFIG.provider, model: raw.model, modelFallback: Boolean(raw.modelFallback), recommendationSource: 'model', candidates: ground.length };
   } catch (err) {
     // Degradacao graceful: a IA cai, o curador local assume.
-    console.warn(`[chat] ${CONFIG.provider} falhou (${err.message}); usando motor local.`);
+    console.warn(`[chat] ${CONFIG.provider} falhou (${err.name}); usando motor local.`);
     return {
       ...recommend(trimmed, safeHistory),
       provider: 'local',
+      model: null,
+      recommendationSource: 'rules',
       degraded: true,
     };
   }

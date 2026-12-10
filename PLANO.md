@@ -2,6 +2,20 @@
 
 Catálogo de filmes com busca/filtros e chatbot curador que recomenda filmes em tempo real.
 
+## Problema de negócio — Sprint 08
+
+Uma operação de catálogo audiovisual precisa ajudar visitantes que chegam com uma intenção subjetiva (“algo leve para ver em duas horas”), não com um título. Busca e filtros atendem quem já sabe como navegar; o Cinepipo traduz uma intenção em critérios e sugere opções do acervo, com justificativa e acesso aos detalhes. O cenário é acadêmico: não houve pesquisa com clientes, medição de abandono ou impacto comercial.
+
+Hipótese a validar: em um estudo pareado, comparar busca/filtros com o Cinepipo para as mesmas tarefas, alternando a ordem. Medir mediana de tempo até a primeira escolha elegível, proporção de escolhas que atendem aos filtros e abandono. Metas propostas (não resultados): reduzir a mediana em 20% e obter 90% de sugestões que atendam a restrições explícitas em um conjunto de avaliação independente.
+
+| Entrega | Critério de aceite |
+|---|---|
+| Catálogo e detalhes | Buscar, filtrar e abrir detalhes sem depender de LLM |
+| Curadoria conversacional | Validar IDs do acervo, explicitar fallback e não forçar sugestão incompatível |
+| Execução e publicação | Frontend e API na mesma origem, acesso HTTPS pelo avaliador e smoke test |
+| Qualidade | Build, testes de contrato, teclado, viewport móvel e métricas com escopo descrito |
+| Entrega acadêmica | PDF nominal, repositório, URL publicada e apresentação baseada em evidências |
+
 ## Requisitos
 
 | # | Requisito | Status |
@@ -38,14 +52,14 @@ Catálogo de filmes com busca/filtros e chatbot curador que recomenda filmes em 
 
 ```
 ┌──────────────────────────────┐
-│  Angular 20 (standalone)     │
+│  Angular 22 (standalone)     │
 │  CatalogComponent            │
 │   ├─ MovieCardComponent      │  ← Signal-based state
 │   ├─ MovieDetailModal        │
 │   └─ ChatbotComponent (drawer)│
 │  MovieService / ChatService  │
 └───────────┬──────────────────┘
-            │ HTTP :3000/api
+            │ /api na mesma origem (proxy em dev)
 ┌───────────▼──────────────────┐
 │  Express (backend/)          │
 │   /api/movies                │  → TMDB real OU catálogo local
@@ -75,8 +89,8 @@ Contrato do chat (normalizado no backend, idem na UI):
 ## Execução
 
 ```bash
-cd backend  && npm install && npm run dev   # :3000
-cd frontend && npm install && npm start     # :4200
+npm ci && npm ci --prefix backend && npm run build
+npm start --prefix backend                  # 127.0.0.1:3000 (site + API)
 ```
 
 ## Riscos e mitigações
@@ -85,5 +99,5 @@ cd frontend && npm install && npm start     # :4200
 |-------|-----------|
 | Sem chave TMDB | Catálogo mock com metadados reais; toggle `USE_TMDB` |
 | Sem chave de IA | Motor de recomendação local baseado em tags/gênero; toggle `AI_PROVIDER` |
-| CORS | `cors()` liberado apenas em dev (localhost:4200) |
+| Origem da API | Produção na mesma origem; proxy do Angular no desenvolvimento |
 | Chaves expostas no browser | Backend é o único ponto que lê `.env`; Angular nunca vê a chave |

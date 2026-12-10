@@ -3,9 +3,11 @@
 Catálogo de filmes com busca e filtros, mais um chatbot curador que recomenda filmes
 conversando com você sobre seu dia, sua vibe e o tempo que você tem.
 
-**Funciona 100% offline, sem nenhuma chave de API.** Um catálogo de demonstração com 33
-filmes reais e um motor de recomendação local substituem o TMDB e a IA. Quando você tiver
-as chaves, ativa os dois serviços reais sem tocar em código.
+**O núcleo funciona sem chave de API.** O catálogo de demonstração e o motor de regras
+não dependem de APIs externas; pôsteres remotos e trailers precisam de internet.
+
+**Sprint 08:** [planejamento](PLANO.md) · [roteiro, validação e implantação](docs/SPRINT08.md).
+O link deste repositório não substitui o link de uma instância publicada.
 
 ---
 

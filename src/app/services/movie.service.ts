@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { Movie, MovieFilters, MovieListResponse, SortOption } from '../models';
 
-const API = 'http://localhost:3000/api';
+const API = '/api';
 
 /**
  * Responsavel por todas as chamadas de catalogo. A UI nunca conhece a API key:

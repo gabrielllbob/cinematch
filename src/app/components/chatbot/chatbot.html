@@ -1,4 +1,4 @@
-<aside class="chat" [class.chat--open]="chat.open()" aria-label="Chat com o Cinepipo">
+<aside class="chat" [class.chat--open]="chat.open()" [attr.inert]="chat.open() ? null : ''" aria-label="Chat com o Cinepipo">
   <!-- Cabecalho -->
   <header class="head">
     <div class="head__id">
@@ -27,7 +27,7 @@
   </header>
 
   <!-- Mensagens -->
-  <div class="body cm-scroll" #scroller>
+  <div class="body cm-scroll" #scroller role="log" aria-label="Histórico da conversa">
     @for (msg of messages(); track msg.id; let i = $index) {
       <div class="msg" [class.msg--user]="msg.role === 'user'" [class.msg--error]="msg.error">
         <div class="bubble">{{ msg.content }}</div>
@@ -77,11 +77,14 @@
       #inputBox
       class="composer__input"
       rows="1"
+      maxlength="600"
       [ngModel]="draft()"
       (ngModelChange)="draft.set($event)"
       (keydown)="onKeydown($event)"
       placeholder="Digite sua vibe…"
       aria-label="Mensagem para o Cinepipo"
+      aria-description="Não informe dados pessoais: a conversa pode ser processada pelo provedor de inteligência artificial."
+
       [disabled]="sending()"
     ></textarea>
     <button
