@@ -10,6 +10,7 @@ const API = '/api';
 interface BotPayload {
   role: 'user' | 'bot';
   content: string;
+  movieIds?: number[];
 }
 
 /**
@@ -34,7 +35,12 @@ export class ChatService {
   private historyForApi(): BotPayload[] {
     return this.messages()
       .slice(-12)
-      .map((m) => ({ role: m.role, content: m.content }));
+      .map((m) => ({
+        role: m.role,
+        content: m.content,
+        // ids ja mostrados: o backend evita repetir cards em "mostre mais".
+        ...(m.recommendations?.length ? { movieIds: m.recommendations.map((r) => r.movieId) } : {}),
+      }));
   }
 
   /** Carrega a saudacao inicial sem gastar chamada de IA. */
