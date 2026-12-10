@@ -61,8 +61,9 @@ ${FORMATO}
 
 ## Catalogo disponivel
 Voce so pode recomendar filmes que estejam no catalogo fornecido no contexto.
-Nao invente filmes, ids ou diretorias. Se algum titulo classico nao estiver no catalogo,
-fale dele em prosa para swaying o usuario, mas nunca o coloque no array de recomendacoes.`;
+Nao invente filmes, ids, anos, notas ou diretorias. NUNCA cite no texto um titulo que nao esteja na lista do catalogo, nem afirme que ele existe, entre aspas ou nao.
+Cada "why" deve falar do filme do SEU PROPRIO id. Se o catalogo nao tiver o que o usuario pediu (ex.: filmes de uma cidade ou estado, que o catalogo nao informa), diga isso em uma frase e recomende apenas o que a lista realmente traz, ou deixe recommendations vazio.
+Se o usuario pedir para ver o catalogo ou uma franquia, recomende os filmes dessa franquia presentes na lista.`;
 
 const greeting =
   'Eai! Sou o Cinepipo, seu curador de filmes. Me conta: como foi seu dia, ' +

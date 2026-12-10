@@ -322,6 +322,7 @@ Regras dos campos:
 - genres: generos em portugues. "assustador"/"medo" -> Terror. "pra chorar"/"emocionante" -> Drama. "leve"/"divertido" -> Comedia. Escolha no maximo 3.
 - person: NOME PROPRIO de diretor, ator ou roteirista, quando o usuario citar uma pessoa. "algo do Kubrick" -> "Stanley Kubrick". "com a Charlize Theron" -> "Charlize Theron". Senao string vazia.
 - text: titulo, franchise ou tema central, quando NAO for nome de pessoa. Senao string vazia.
+- Mensagens curtas de continuacao (\"e os baianos?\", \"mostre o catalogo deles\") herdam do contexto anterior o titulo ou a franquia em text. Preencha text com o NOME DO FILME OU FRANQUIA (ex.: Maze Runner), nunca com frases.
 - language: codigo ISO 639-1 quando o usuario citar pais/origem. "brasileiro" -> "pt". "japones" -> "ja". "coreano" -> "ko". Senao vazio.
 - decadeFrom / decadeTo: anos, quando o usuario citar epoca. "dos anos 90" -> 1990 e 1999.
 - minRating: nota minima 0-10, quando o usuario pedir "nota alta".
@@ -330,10 +331,12 @@ Regras dos campos:
 
 Nao escreva raciocinio. Devolva o JSON imediatamente.`;
 
-async function planQuery(trimmed) {
+async function planQuery(trimmed, history = []) {
+  // Contexto recente: "e os baianos?" ou "mostre o catalogo deles" so fazem sentido com a conversa.
+  const recent = history.slice(-4).map(h => ({ role: h.role, content: h.content.slice(0, 300) }));
   const messages = {
     system: PLANNER_SYSTEM,
-    history: [{ role: 'user', content: trimmed }],
+    history: [...recent, { role: 'user', content: trimmed }],
   };
   // >= 1200: modelos com reasoning (GLM, Claude) gastam tokens pensando antes
   // do JSON. Com teto menor a resposta sai truncada em prosa, sem JSON nenhum.
@@ -433,20 +436,27 @@ async function chat(message, history = []) {
     .slice(-12)
     .map((h) => ({ role: h.role, content: h.content.slice(0, 1000) }));
 
-  if (!aiAvailable()) {
+  const tmdbMode = movies.activeSource() === 'tmdb';
+
+  // Sem IA: com acervo demo o motor por regras ja conhece os filmes; com TMDB
+  // ele nao pode sugerir ids do demo (apontariam para outros filmes no TMDB).
+  if (!aiAvailable() && !tmdbMode) {
     return { ...recommend(trimmed, safeHistory), provider: 'local', model: null, recommendationSource: 'rules' };
   }
 
+  let ground = [];
   try {
-    // Etapa 1: entender o pedido -> consulta de catalogo.
-    const plan = await planQuery(trimmed);
+    // Etapa 1: entender o pedido (com o contexto recente) -> consulta de catalogo.
     const explicit = analyze(trimmed);
+    const plan = aiAvailable()
+      ? await planQuery(trimmed, safeHistory)
+      : { genres: [], person: '', text: '', language: '', decadeFrom: null, decadeTo: null, minRating: null, maxRuntime: null, sort: 'popular' };
     const durationLimit = explicit.maxRuntime ?? plan.maxRuntime;
-    const normalizeGenre = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+    const normalizeGenre = text => String(text).normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
     if (explicit.explicitGenres.length) plan.genres = explicit.explicitGenres;
     plan.maxRuntime = durationLimit;
 
-    // Etapa 2: consultar o catalogo REAL (20 mil filmes), nao uma lista fixa.
+    // Etapa 2: consultar o catalogo REAL.
     const candidates = await runQuery({ ...plan, limit: 40 });
     const available = candidates.length > 0 ? candidates : await groundingMovies();
     const genreOk = m => {
@@ -454,21 +464,23 @@ async function chat(message, history = []) {
       return !explicit.negated.some(g => genres.includes(normalizeGenre(g))) &&
         (!explicit.explicitGenres.length || explicit.explicitGenres.some(g => genres.includes(normalizeGenre(g))));
     };
-    // Listas do TMDB nao trazem duracao nem nomes de genero: completa so os primeiros candidatos.
-    const needsFacts = durationLimit || explicit.explicitGenres.length || explicit.negated.length;
-    const pool = needsFacts
+    // Listas do TMDB nao trazem duracao nem nomes de genero: completa os
+    // primeiros candidatos (com cache) para que o filtro e o prompt vejam fatos reais.
+    const pool = tmdbMode
       ? await Promise.all(available.slice(0, 24).map(async m => {
         if (Number.isFinite(m.runtime) && m.runtime > 0 && (m.genres || []).length) return m;
         try { return { ...m, ...(await movies.facts(m.id)) }; } catch { return m; }
       }))
       : available;
-    const ground = pool
+    ground = pool
       .filter(m => !durationLimit || (Number.isFinite(m.runtime) && m.runtime > 0 && m.runtime <= durationLimit))
       .filter(genreOk)
       .slice(0, 16);
     if (!ground.length) {
       return { message: 'Não achei filmes no catálogo que satisfaçam essas restrições.', recommendations: [], provider: 'local', model: null, recommendationSource: 'rules' };
     }
+
+    if (!aiAvailable()) return groundedFallback(ground, { degraded: false });
 
     // Etapa 3: a IA escolhe entre os candidatos e escreve a resposta.
     const messages = {
@@ -480,29 +492,53 @@ async function chat(message, history = []) {
     const parsed = sanitize(parseJson(raw.text), ground);
     if (!parsed) throw new Error('Resposta da IA fora do contrato esperado');
 
-    // Se o modelo respondeu em prosa sem recomendar (comum em modelos menores),
-    // o motor local completa os cards a partir dos mesmos candidatos: o texto
-    // da IA e mantido, mas o usuario nunca fica sem os filmes.
-    if (parsed.recommendations.length === 0 && ground.length > 0) {
-      const local = recommend(trimmed, safeHistory);
-      if (local.recommendations.length > 0) {
-        return {
-          message: parsed.message || local.message,
-          recommendations: local.recommendations,
-          provider: CONFIG.provider,
-          model: raw.model,
-          modelFallback: Boolean(raw.modelFallback),
-          recommendationSource: 'rules',
-          candidates: ground.length,
-          completed: true,
-        };
+    // O texto livre do modelo nao pode afirmar filmes fora dos candidatos:
+    // titulos citados entre aspas precisam existir na lista fundamentada.
+    const foreign = quotedTitlesOutside(parsed.message, ground);
+    const text = foreign.length
+      ? (parsed.recommendations.length
+        ? 'Estes são os filmes do catálogo que melhor combinam com o seu pedido.'
+        : null)
+      : parsed.message;
+
+    // Sem cards validos do modelo: monta os cards a partir dos MESMOS candidatos
+    // reais, nunca de outro acervo.
+    if (parsed.recommendations.length === 0) {
+      // Se o modelo respondeu com uma pergunta ou disse que nao ha correspondencia,
+      // respeita a decisao: nada de cards soltos que contradizem o texto.
+      if (/\?\s*$/.test(parsed.message) || foreign.length && /\?/.test(parsed.message)) {
+        return { message: parsed.message, recommendations: [], provider: CONFIG.provider, model: raw.model, modelFallback: Boolean(raw.modelFallback), recommendationSource: 'model', candidates: ground.length };
       }
+      const fb = groundedFallback(ground, { degraded: false });
+      return {
+        message: foreign.length || !parsed.message ? fb.message : parsed.message,
+        recommendations: fb.recommendations,
+        provider: CONFIG.provider,
+        model: raw.model,
+        modelFallback: Boolean(raw.modelFallback),
+        recommendationSource: 'rules',
+        candidates: ground.length,
+        completed: true,
+      };
     }
 
-    return { ...parsed, provider: CONFIG.provider, model: raw.model, modelFallback: Boolean(raw.modelFallback), recommendationSource: 'model', candidates: ground.length };
+    return {
+      message: text,
+      recommendations: parsed.recommendations,
+      provider: CONFIG.provider,
+      model: raw.model,
+      modelFallback: Boolean(raw.modelFallback),
+      recommendationSource: 'model',
+      candidates: ground.length,
+      ...(foreign.length ? { messageReplaced: true } : {}),
+    };
   } catch (err) {
     // Degradacao graceful: a IA cai, o curador local assume.
     console.warn(`[chat] ${CONFIG.provider} falhou (${err.name}); usando motor local.`);
+    if (tmdbMode && ground.length) return groundedFallback(ground, { degraded: true });
+    if (tmdbMode) {
+      return { message: 'Não consegui consultar o catálogo agora. Tente de novo em instantes.', recommendations: [], provider: 'local', model: null, recommendationSource: 'rules', degraded: true };
+    }
     return {
       ...recommend(trimmed, safeHistory),
       provider: 'local',
@@ -511,6 +547,36 @@ async function chat(message, history = []) {
       degraded: true,
     };
   }
+}
+
+/** Cards montados so com filmes da lista real, com motivo factual (sem inventar enredo). */
+function groundedFallback(ground, { degraded }) {
+  const picks = [...ground].sort((a, b) => (b.votes || 0) - (a.votes || 0)).slice(0, 4);
+  return {
+    message: picks.length
+      ? 'Estes são os filmes do catálogo que melhor combinam com o seu pedido.'
+      : 'Não encontrei no catálogo filmes que correspondam a esse pedido.',
+    recommendations: picks.map(m => ({
+      movieId: m.id,
+      why: [m.year, (m.genres || []).slice(0, 2).join(' / '), m.runtime ? `${m.runtime} min` : null, m.rating ? `nota ${m.rating}` : null].filter(Boolean).join(' · ') || 'Corresponde ao seu pedido.',
+    })),
+    provider: 'local',
+    model: null,
+    recommendationSource: 'rules',
+    ...(degraded ? { degraded: true } : {}),
+  };
+}
+
+/** Titulos entre aspas no texto do modelo que nao constam nos candidatos. */
+function quotedTitlesOutside(message, ground) {
+  const norm = s => String(s || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const known = ground.flatMap(m => [norm(m.title), norm(m.original_title)]).filter(Boolean);
+  const out = [];
+  for (const m of String(message || '').matchAll(/['"“‘]([A-ZÀ-Ý0-9][^'"”’]{2,70})['"”’]/g)) {
+    const t = norm(m[1]);
+    if (t && !known.some(k => k.includes(t) || t.includes(k))) out.push(m[1]);
+  }
+  return out;
 }
 
 module.exports = { chat, aiAvailable, activeProvider: () => (aiAvailable() ? CONFIG.provider : 'local') };

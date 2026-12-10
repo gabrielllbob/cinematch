@@ -160,6 +160,14 @@ async function queryTmdb(q) {
       }
     }
 
+    // 1b) Titulo/franquia citado: a busca textual vem ANTES do genero, senao
+    // "os Maze Runner" viraria "ficcao cientifica popular" e perderia a saga.
+    if (q.text) {
+      const found = await tmdbFetch('/search/movie', { query: q.text, include_adult: 'false', page: 1 });
+      const hits = (found.results || []).filter((m) => (m.vote_count || 0) >= 50).slice(0, limit).map(shape);
+      if (hits.length) return hits;
+    }
+
     // 2) Genero: /discover com filtros estruturados.
     if (q.genres?.length) {
       const map = await genreMap();

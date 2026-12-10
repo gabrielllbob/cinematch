@@ -266,16 +266,20 @@ async function detail(id) {
 }
 
 /** Duracao e generos de um filme (as listas do TMDB nao trazem `runtime` nem nomes de genero). */
+const factsCache = new Map();
 async function facts(id) {
+  if (factsCache.has(Number(id))) return factsCache.get(Number(id));
   if (activeSource() !== 'tmdb') {
     const m = byId.get(Number(id));
     return { runtime: m?.runtime ?? null, genres: m?.genres ?? [] };
   }
   const m = await tmdbGet(`/movie/${Number(id)}`);
-  return {
+  const out = {
     runtime: Number.isFinite(m.runtime) && m.runtime > 0 ? m.runtime : null,
     genres: (m.genres || []).map((g) => g.name),
   };
+  factsCache.set(Number(id), out);
+  return out;
 }
 
 async function genreId(genre) {
