@@ -14,6 +14,14 @@ services:
       - key: HOST
         value: 0.0.0.0
       - key: AI_PROVIDER
-        value: none
+        value: openrouter
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: nvidia/nemotron-3.5-lightning:free
+      - key: OPENROUTER_FALLBACKS
+        value: google/gemma-4-31b-it:free
+      - key: OPENROUTER_DISABLE_REASONING
+        value: 'true'
       - key: USE_TMDB
         value: 'false'
